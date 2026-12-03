@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	// Guarantees IANA tzdata regardless of the host's zoneinfo install
-	// (notably slim Linux CI images): the 24h DST tests below load zones
-	// such as America/Santiago and America/Asuncion.
+	// Guarantees IANA tzdata is available regardless of the host's zoneinfo
+	// install (notably slim Linux CI images): the 24h DST tests below load
+	// zones such as America/Santiago and America/Asuncion.
 	_ "time/tzdata"
 
 	"github.com/martinciu/ccpulse/pkg/anthro"
@@ -1671,9 +1671,11 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16, true},
 		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15, true},
 		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4, true},
+		{"azores_2025", "Atlantic/Azores", 2025, time.March, 30, true},
 		// East of UTC, time.Date normalizes the missing midnight forward to
 		// the gap's end on the same date rather than back to 23:00.
 		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25, true},
+		{"beirut_2025", "Asia/Beirut", 2025, time.March, 30, true},
 		{"santiago_fallback_2025", "America/Santiago", 2025, time.April, 6, false},
 		{"warsaw_2025", "Europe/Warsaw", 2025, time.March, 30, false},
 		{"new_york_2025", "America/New_York", 2025, time.March, 9, false},
@@ -1696,10 +1698,17 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 			// A missing midnight normalizes either back onto the previous
 			// day (west of UTC) or forward past 00:00 (east of UTC).
 			midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, time.Local)
-			if inGap := midnight.Day() != row.d || midnight.Hour() != 0; inGap != row.gap {
+			if inGap := midnight.Day() != row.d || midnight.Hour() != 0 || midnight.Minute() != 0; inGap != row.gap {
 				t.Fatalf("precondition: %s midnight of %s in a DST gap = %v, want %v "+
 					"(time.Date gave %v; tzdata changed?)",
 					row.zone, civil(0), inGap, row.gap, midnight)
+			}
+			// Every gap row's gap runs 00:00 to 01:00 local, so 01:00 must be
+			// the gap day's first instant (the messages and the gap-day
+			// bucket assertions below hard-code that).
+			if row.gap && localYMD(at(0, 1, 0).Add(-time.Nanosecond)) != civil(-1) {
+				t.Fatalf("precondition: the %s gap on %s does not end at 01:00 local "+
+					"(01:00 is not its first instant; tzdata changed?)", row.zone, civil(0))
 			}
 
 			c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
@@ -1710,9 +1719,15 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 
 			insertMessage(t, c, at(-1, 12, 0), 100)
 			insertMessage(t, c, at(-1, 23, 30), 10)
-			// In every gap row the gap ends at 01:00 local, so this message
-			// sits exactly on the gap day's first instant.
+			// Every gap row's gap ends at 01:00 local (the second
+			// precondition above checks it), so this message sits exactly on
+			// the gap day's first instant.
 			insertMessage(t, c, at(0, 1, 0), 1000)
+			// Cost-only rows for the CostBuckets check below; their
+			// timestamps differ from every token row's, so message ids
+			// don't collide.
+			insertMessageCost(t, c, at(-1, 23, 45), 0.25)
+			insertMessageCost(t, c, at(0, 12, 0), 2.5)
 
 			from, to := at(-2, 0, 0), at(3, 0, 0)
 			buckets, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, from, to)
@@ -1750,8 +1765,11 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 				t.Errorf("tokens = %v (starts %v), want %v", got, bucketStarts(buckets), want)
 			}
 
-			// insertMessage writes cost 0, so only the slot structure is
-			// checked here; the generic body is shared with IOTokenBuckets.
+			// CostBuckets shares its slot logic with IOTokenBuckets: the starts
+			// must match (and carry time.Local), and the two costed rows
+			// inserted above (the token rows cost 0) must land in the day-before
+			// and gap-day slots. 0.25 and 2.5 are exact binary fractions, so
+			// the comparison is exact.
 			costs, err := c.CostBuckets(t.Context(), 24*time.Hour, from, to)
 			if err != nil {
 				t.Fatal(err)
@@ -1759,10 +1777,18 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 			if len(costs) != 5 || len(costs) != len(buckets) {
 				t.Errorf("CostBuckets: %d buckets, want 5 (IOTokenBuckets gave %d)", len(costs), len(buckets))
 			} else {
+				wantCosts := []float64{0, 0.25, 2.5, 0, 0}
 				for i := range costs {
 					if !costs[i].BucketStart.Equal(buckets[i].BucketStart) {
 						t.Errorf("CostBuckets bucket %d starts %v, IOTokenBuckets %v",
 							i, costs[i].BucketStart, buckets[i].BucketStart)
+					}
+					if costs[i].BucketStart.Location() != time.Local {
+						t.Errorf("CostBuckets bucket %d: Location() = %v, want time.Local",
+							i, costs[i].BucketStart.Location())
+					}
+					if costs[i].Cost != wantCosts[i] {
+						t.Errorf("CostBuckets bucket %d: cost = %v, want %v", i, costs[i].Cost, wantCosts[i])
 					}
 				}
 			}
@@ -1817,8 +1843,15 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(got) != 0 {
-					t.Errorf("%d buckets %v, want 0", len(got), bucketStarts(got))
+				if got != nil {
+					t.Errorf("%d buckets %v, want nil", len(got), bucketStarts(got))
+				}
+			})
+
+			t.Run("reversed_range", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, to, from)
+				if err != nil || got != nil {
+					t.Errorf("IOTokenBuckets(to, from) = %v, %v, want nil, nil", got, err)
 				}
 			})
 		})

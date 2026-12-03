@@ -301,8 +301,10 @@ func TestDayBucketCount_EdgeCases(t *testing.T) {
 // parity: over a five-civil-day range of local midnights with a midnight
 // DST gap strictly inside, bucketCountInRange counts 5 slots. Its twin,
 // TestDailyBuckets_MidnightDSTGap in pkg/cache/cache_test.go, pins
-// len(dailyBuckets) == 5 on the same rows and ranges; keep the two tables
-// in sync.
+// len(dailyBuckets) == 5 on the same gap rows and ranges (its table adds
+// control rows); keep the gap rows in sync. This half already held before
+// #547 (dayBucketCount counts civil days since #542); it pins the TUI side
+// of the parity, not the cache fix.
 //
 // The halves can't be one test: the cache side reads time.Local, so it has
 // to swap that global, and this package runs t.Parallel() tests plus
@@ -324,7 +326,9 @@ func TestBucketCountInRange_MidnightGapParity(t *testing.T) {
 		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16},
 		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15},
 		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4},
+		{"azores_2025", "Atlantic/Azores", 2025, time.March, 30},
 		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25},
+		{"beirut_2025", "Asia/Beirut", 2025, time.March, 30},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -332,7 +336,7 @@ func TestBucketCountInRange_MidnightGapParity(t *testing.T) {
 			loc := mustLoadLocation(t, row.zone)
 			// A missing midnight normalizes either back onto the previous
 			// day (west of UTC) or forward past 00:00 (east of UTC).
-			if midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, loc); midnight.Day() == row.d && midnight.Hour() == 0 {
+			if midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, loc); midnight.Day() == row.d && midnight.Hour() == 0 && midnight.Minute() == 0 {
 				t.Fatalf("precondition: %s midnight of %04d-%02d-%02d exists (%v); tzdata changed?",
 					row.zone, row.y, row.m, row.d, midnight)
 			}
