@@ -324,12 +324,15 @@ func TestBucketCountInRange_MidnightGapParity(t *testing.T) {
 		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16},
 		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15},
 		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4},
+		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			loc := mustLoadLocation(t, row.zone)
-			if midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, loc); midnight.Day() == row.d {
+			// A missing midnight normalizes either back onto the previous
+			// day (west of UTC) or forward past 00:00 (east of UTC).
+			if midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, loc); midnight.Day() == row.d && midnight.Hour() == 0 {
 				t.Fatalf("precondition: %s midnight of %04d-%02d-%02d exists (%v); tzdata changed?",
 					row.zone, row.y, row.m, row.d, midnight)
 			}

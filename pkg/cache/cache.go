@@ -868,8 +868,9 @@ func BucketAlign(t time.Time, dur time.Duration) time.Time {
 // as a local-tz value, not UTC. Used by the 24h zoom path for from/to
 // computation; sub-day zooms use the UTC-aligned BucketAlign above.
 // On a day whose local midnight falls in a DST gap it returns the
-// normalized time.Date result, the previous day's 23:00; dailyBuckets
-// uses localDayStart instead.
+// normalized time.Date result: the previous day's 23:00 west of UTC
+// (America/Santiago), the gap's end east of UTC (Africa/Cairo);
+// dailyBuckets uses localDayStart instead.
 func DayStartLocal(t time.Time) time.Time {
 	y, mo, d := t.In(time.Local).Date()
 	return time.Date(y, mo, d, 0, 0, 0, 0, time.Local)
@@ -877,9 +878,11 @@ func DayStartLocal(t time.Time) time.Time {
 
 // localDayStart returns the first instant of civil date (y, m, d) in
 // time.Local. That is local midnight on a normal day. When midnight falls
-// in a DST gap (America/Santiago, Havana, Asuncion), time.Date normalizes
-// it onto the previous day's 23:00, so the day instead starts where the
-// gap ends: the end of the zone period that normalized value sits in.
+// in a DST gap, the day starts where the gap ends. East of UTC
+// (Africa/Cairo) time.Date already normalizes the missing midnight forward
+// to that instant on the same date. West of UTC (America/Santiago, Havana,
+// Asuncion) it normalizes back onto the previous day's 23:00, so the
+// result is the end of the zone period that normalized value sits in.
 // (y, m, d) may be out of range and is normalized as time.Date does.
 func localDayStart(y int, m time.Month, d int) time.Time {
 	t := time.Date(y, m, d, 0, 0, 0, 0, time.Local)

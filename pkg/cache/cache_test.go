@@ -1671,6 +1671,9 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16, true},
 		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15, true},
 		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4, true},
+		// East of UTC, time.Date normalizes the missing midnight forward to
+		// the gap's end on the same date rather than back to 23:00.
+		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25, true},
 		{"santiago_fallback_2025", "America/Santiago", 2025, time.April, 6, false},
 		{"warsaw_2025", "Europe/Warsaw", 2025, time.March, 30, false},
 		{"new_york_2025", "America/New_York", 2025, time.March, 9, false},
@@ -1690,8 +1693,10 @@ func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
 				return time.Date(c.y, c.m, c.d, h, mi, 0, 0, time.Local)
 			}
 
+			// A missing midnight normalizes either back onto the previous
+			// day (west of UTC) or forward past 00:00 (east of UTC).
 			midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, time.Local)
-			if inGap := midnight.Day() != row.d; inGap != row.gap {
+			if inGap := midnight.Day() != row.d || midnight.Hour() != 0; inGap != row.gap {
 				t.Fatalf("precondition: %s midnight of %s in a DST gap = %v, want %v "+
 					"(time.Date gave %v; tzdata changed?)",
 					row.zone, civil(0), inGap, row.gap, midnight)
