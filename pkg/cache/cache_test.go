@@ -10,10 +10,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	// Guarantees IANA tzdata is available regardless of the host's zoneinfo
+	// install (notably slim Linux CI images): the 24h DST tests below load
+	// zones such as America/Santiago and America/Asuncion.
+	_ "time/tzdata"
 
 	"github.com/martinciu/ccpulse/pkg/anthro"
 	"github.com/martinciu/ccpulse/pkg/parse"
@@ -1607,6 +1613,248 @@ func TestCostBuckets_24h_DST_SpringForward(t *testing.T) {
 	}
 	if len(buckets) != 1 || buckets[0].Cost != 3.0 {
 		t.Errorf("DST spring-forward: %+v, want one bucket of 3.0", buckets)
+	}
+}
+
+// civilYMD is a local calendar date, comparable with ==.
+type civilYMD struct {
+	y int
+	m time.Month
+	d int
+}
+
+func (c civilYMD) String() string { return fmt.Sprintf("%04d-%02d-%02d", c.y, c.m, c.d) }
+
+// localYMD returns t's calendar date in time.Local.
+func localYMD(t time.Time) civilYMD {
+	y, m, d := t.In(time.Local).Date()
+	return civilYMD{y, m, d}
+}
+
+// bucketTokens returns each bucket's Tokens, oldest first.
+func bucketTokens(bs []TokenBucket) []int64 {
+	out := make([]int64, len(bs))
+	for i, b := range bs {
+		out[i] = b.Tokens
+	}
+	return out
+}
+
+// bucketStarts returns each bucket's BucketStart in time.Local, for failure
+// messages.
+func bucketStarts(bs []TokenBucket) []string {
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = b.BucketStart.In(time.Local).Format("01-02 15:04 -07")
+	}
+	return out
+}
+
+// TestDailyBuckets_MidnightDSTGap pins #547: in a zone whose spring-forward
+// gap covers local midnight, the 24h path emits exactly one slot per civil
+// day, each starting at the first instant of its day (the gap's end on the
+// gap day), and never duplicates the day before the gap.
+func TestDailyBuckets_MidnightDSTGap(t *testing.T) {
+	// Keep in sync with TestBucketCountInRange_MidnightGapParity
+	// (pkg/tui/chart_daybucket_test.go), which pins the TUI side of the parity.
+	rows := []struct {
+		name string
+		zone string
+		y    int
+		m    time.Month
+		d    int  // the transition day
+		gap  bool // true: local midnight of y-m-d falls in a DST gap
+	}{
+		{"santiago_2025", "America/Santiago", 2025, time.September, 7, true},
+		{"havana_2025", "America/Havana", 2025, time.March, 9, true},
+		{"asuncion_2024", "America/Asuncion", 2024, time.October, 6, true},
+		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16, true},
+		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15, true},
+		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4, true},
+		{"azores_2025", "Atlantic/Azores", 2025, time.March, 30, true},
+		// East of UTC, time.Date normalizes the missing midnight forward to
+		// the gap's end on the same date rather than back to 23:00.
+		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25, true},
+		{"beirut_2025", "Asia/Beirut", 2025, time.March, 30, true},
+		{"santiago_fallback_2025", "America/Santiago", 2025, time.April, 6, false},
+		{"warsaw_2025", "Europe/Warsaw", 2025, time.March, 30, false},
+		{"new_york_2025", "America/New_York", 2025, time.March, 9, false},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			withTimeLocal(t, row.zone)
+
+			// civil(k) is the calendar date k days after the transition day.
+			civil := func(k int) civilYMD {
+				y, m, d := time.Date(row.y, row.m, row.d+k, 0, 0, 0, 0, time.UTC).Date()
+				return civilYMD{y, m, d}
+			}
+			// at(k, h, mi) is h:mi local on civil(k).
+			at := func(k, h, mi int) time.Time {
+				c := civil(k)
+				return time.Date(c.y, c.m, c.d, h, mi, 0, 0, time.Local)
+			}
+
+			// A missing midnight normalizes either back onto the previous
+			// day (west of UTC) or forward past 00:00 (east of UTC).
+			midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, time.Local)
+			if inGap := midnight.Day() != row.d || midnight.Hour() != 0 || midnight.Minute() != 0; inGap != row.gap {
+				t.Fatalf("precondition: %s midnight of %s in a DST gap = %v, want %v "+
+					"(time.Date gave %v; tzdata changed?)",
+					row.zone, civil(0), inGap, row.gap, midnight)
+			}
+			// Every gap row's gap runs 00:00 to 01:00 local, so 01:00 must be
+			// the gap day's first instant (the messages and the gap-day
+			// bucket assertions below hard-code that).
+			if row.gap && localYMD(at(0, 1, 0).Add(-time.Nanosecond)) != civil(-1) {
+				t.Fatalf("precondition: the %s gap on %s does not end at 01:00 local "+
+					"(01:00 is not its first instant; tzdata changed?)", row.zone, civil(0))
+			}
+
+			c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+
+			insertMessage(t, c, at(-1, 12, 0), 100)
+			insertMessage(t, c, at(-1, 23, 30), 10)
+			// Every gap row's gap ends at 01:00 local (the second
+			// precondition above checks it), so this message sits exactly on
+			// the gap day's first instant.
+			insertMessage(t, c, at(0, 1, 0), 1000)
+			// Cost-only rows for the CostBuckets check below; their
+			// timestamps differ from every token row's, so message ids
+			// don't collide.
+			insertMessageCost(t, c, at(-1, 23, 45), 0.25)
+			insertMessageCost(t, c, at(0, 12, 0), 2.5)
+
+			from, to := at(-2, 0, 0), at(3, 0, 0)
+			buckets, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(buckets) != 5 {
+				t.Errorf("IOTokenBuckets(%s, %s): %d buckets %v, want 5",
+					civil(-2), civil(3), len(buckets), bucketStarts(buckets))
+			} else {
+				for i, b := range buckets {
+					bs := b.BucketStart
+					if got, want := localYMD(bs), civil(i-2); got != want {
+						t.Errorf("bucket %d: local date %s, want %s", i, got, want)
+					}
+					// First instant of its day, checked without the code
+					// under test: one nanosecond earlier is the previous day.
+					if got, want := localYMD(bs.Add(-time.Nanosecond)), civil(i-3); got != want {
+						t.Errorf("bucket %d (%v): 1ns earlier is %s, want %s (not the day's first instant)",
+							i, bs, got, want)
+					}
+					if bs.Location() != time.Local {
+						t.Errorf("bucket %d: Location() = %v, want time.Local", i, bs.Location())
+					}
+					if lt := bs.In(time.Local); !row.gap && (lt.Hour() != 0 || lt.Minute() != 0) {
+						t.Errorf("bucket %d: starts at %v, want local midnight", i, lt)
+					}
+				}
+				if row.gap && !buckets[2].BucketStart.Equal(at(0, 1, 0)) {
+					t.Errorf("gap-day bucket starts at %v, want the gap's end %v",
+						buckets[2].BucketStart, at(0, 1, 0))
+				}
+			}
+			if got, want := bucketTokens(buckets), []int64{0, 110, 1000, 0, 0}; !slices.Equal(got, want) {
+				t.Errorf("tokens = %v (starts %v), want %v", got, bucketStarts(buckets), want)
+			}
+
+			// CostBuckets shares its slot logic with IOTokenBuckets: the starts
+			// must match (and carry time.Local), and the two costed rows
+			// inserted above (the token rows cost 0) must land in the day-before
+			// and gap-day slots. 0.25 and 2.5 are exact binary fractions, so
+			// the comparison is exact.
+			costs, err := c.CostBuckets(t.Context(), 24*time.Hour, from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(costs) != 5 || len(costs) != len(buckets) {
+				t.Errorf("CostBuckets: %d buckets, want 5 (IOTokenBuckets gave %d)", len(costs), len(buckets))
+			} else {
+				wantCosts := []float64{0, 0.25, 2.5, 0, 0}
+				for i := range costs {
+					if !costs[i].BucketStart.Equal(buckets[i].BucketStart) {
+						t.Errorf("CostBuckets bucket %d starts %v, IOTokenBuckets %v",
+							i, costs[i].BucketStart, buckets[i].BucketStart)
+					}
+					if costs[i].BucketStart.Location() != time.Local {
+						t.Errorf("CostBuckets bucket %d: Location() = %v, want time.Local",
+							i, costs[i].BucketStart.Location())
+					}
+					if costs[i].Cost != wantCosts[i] {
+						t.Errorf("CostBuckets bucket %d: cost = %v, want %v", i, costs[i].Cost, wantCosts[i])
+					}
+				}
+			}
+
+			t.Run("to_on_gap_day", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, from, at(0, 10, 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != 2 {
+					t.Errorf("%d buckets %v, want 2 (%s, %s)", len(got), bucketStarts(got), civil(-2), civil(-1))
+				}
+				// The 23:30 message on the day before the transition counts
+				// in that day's total.
+				if toks, want := bucketTokens(got), []int64{0, 110}; !slices.Equal(toks, want) {
+					t.Errorf("tokens = %v, want %v", toks, want)
+				}
+			})
+
+			t.Run("from_on_gap_day", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, at(0, 10, 0), to)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != 3 {
+					t.Errorf("%d buckets %v, want 3", len(got), bucketStarts(got))
+				} else if first := localYMD(got[0].BucketStart); first != civil(0) {
+					t.Errorf("first bucket on %s, want %s", first, civil(0))
+				}
+				if toks, want := bucketTokens(got), []int64{1000, 0, 0}; !slices.Equal(toks, want) {
+					t.Errorf("tokens = %v, want %v", toks, want)
+				}
+			})
+
+			t.Run("utc_bounds", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, from.UTC(), to.UTC())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != len(buckets) {
+					t.Fatalf("%d buckets with UTC bounds, %d with local bounds", len(got), len(buckets))
+				}
+				for i := range got {
+					if !got[i].BucketStart.Equal(buckets[i].BucketStart) || got[i].Tokens != buckets[i].Tokens {
+						t.Errorf("bucket %d: UTC bounds give %+v, local bounds %+v", i, got[i], buckets[i])
+					}
+				}
+			})
+
+			t.Run("same_day_empty", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, at(1, 10, 0), at(1, 20, 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got != nil {
+					t.Errorf("%d buckets %v, want nil", len(got), bucketStarts(got))
+				}
+			})
+
+			t.Run("reversed_range", func(t *testing.T) {
+				got, err := c.IOTokenBuckets(t.Context(), 24*time.Hour, to, from)
+				if err != nil || got != nil {
+					t.Errorf("IOTokenBuckets(to, from) = %v, %v, want nil, nil", got, err)
+				}
+			})
+		})
 	}
 }
 

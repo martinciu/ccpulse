@@ -297,6 +297,58 @@ func TestDayBucketCount_EdgeCases(t *testing.T) {
 	}
 }
 
+// TestBucketCountInRange_MidnightGapParity pins the TUI half of #547's
+// parity: over a five-civil-day range of local midnights with a midnight
+// DST gap strictly inside, bucketCountInRange counts 5 slots. Its twin,
+// TestDailyBuckets_MidnightDSTGap in pkg/cache/cache_test.go, pins
+// len(dailyBuckets) == 5 on the same gap rows and ranges (its table adds
+// control rows); keep the gap rows in sync. This half already held before
+// #547 (dayBucketCount counts civil days since #542); it pins the TUI side
+// of the parity, not the cache fix.
+//
+// The halves can't be one test: the cache side reads time.Local, so it has
+// to swap that global, and this package runs t.Parallel() tests plus
+// teatest / tea.Tick goroutines, so a swap here would race under
+// go test -race. bucketCountInRange reads from.Location() instead, so this
+// side loads each zone and touches no globals.
+func TestBucketCountInRange_MidnightGapParity(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name string
+		zone string
+		y    int
+		m    time.Month
+		d    int // the gap day: its local midnight does not exist
+	}{
+		{"santiago_2025", "America/Santiago", 2025, time.September, 7},
+		{"havana_2025", "America/Havana", 2025, time.March, 9},
+		{"asuncion_2024", "America/Asuncion", 2024, time.October, 6},
+		{"sao_paulo_2016", "America/Sao_Paulo", 2016, time.October, 16},
+		{"sao_paulo_2017", "America/Sao_Paulo", 2017, time.October, 15},
+		{"sao_paulo_2018", "America/Sao_Paulo", 2018, time.November, 4},
+		{"azores_2025", "Atlantic/Azores", 2025, time.March, 30},
+		{"cairo_2025", "Africa/Cairo", 2025, time.April, 25},
+		{"beirut_2025", "Asia/Beirut", 2025, time.March, 30},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			loc := mustLoadLocation(t, row.zone)
+			// A missing midnight normalizes either back onto the previous
+			// day (west of UTC) or forward past 00:00 (east of UTC).
+			if midnight := time.Date(row.y, row.m, row.d, 0, 0, 0, 0, loc); midnight.Day() == row.d && midnight.Hour() == 0 && midnight.Minute() == 0 {
+				t.Fatalf("precondition: %s midnight of %04d-%02d-%02d exists (%v); tzdata changed?",
+					row.zone, row.y, row.m, row.d, midnight)
+			}
+			from := time.Date(row.y, row.m, row.d-2, 0, 0, 0, 0, loc)
+			to := time.Date(row.y, row.m, row.d+3, 0, 0, 0, 0, loc)
+			if got := bucketCountInRange(from, to, 24*time.Hour); got != 5 {
+				t.Errorf("bucketCountInRange(%v, %v, 24h) = %d, want 5", from, to, got)
+			}
+		})
+	}
+}
+
 // TestPaddedFrom_BucketCountPairingInvariant asserts the invariant
 // bucketCountInRange(paddedFrom(to, zoom24h, n), to, 24h) == n across a
 // range of n and zones — the property refreshChart relies on to guarantee

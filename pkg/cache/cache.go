@@ -867,16 +867,43 @@ func BucketAlign(t time.Time, dur time.Duration) time.Time {
 // The returned value's Location() is time.Local — callers should treat it
 // as a local-tz value, not UTC. Used by the 24h zoom path for from/to
 // computation; sub-day zooms use the UTC-aligned BucketAlign above.
+// On a day whose local midnight falls in a DST gap it returns the
+// normalized time.Date result: the previous day's 23:00 west of UTC
+// (America/Santiago), the gap's end east of UTC (Africa/Cairo);
+// dailyBuckets uses localDayStart instead.
 func DayStartLocal(t time.Time) time.Time {
 	y, mo, d := t.In(time.Local).Date()
 	return time.Date(y, mo, d, 0, 0, 0, 0, time.Local)
 }
 
+// localDayStart returns the first instant of civil date (y, m, d) in
+// time.Local. That is local midnight on a normal day. When midnight falls
+// in a DST gap, the day starts where the gap ends. East of UTC
+// (Africa/Cairo) time.Date already normalizes the missing midnight forward
+// to that instant on the same date. West of UTC (America/Santiago, Havana,
+// Asuncion) it normalizes back onto the previous day's 23:00, so the
+// result is the end of the zone period that normalized value sits in.
+// (y, m, d) may be out of range and is normalized as time.Date does.
+// When local midnight occurs twice (a 01:00 -> 00:00 fall-back east of
+// UTC, e.g. Asia/Amman up to 2021), time.Date and therefore this function
+// return the later 00:00, not the first instant; only historical days are
+// affected (the last outside Antarctica in 2021).
+func localDayStart(y int, m time.Month, d int) time.Time {
+	t := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	wy, wm, wd := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Date()
+	if gy, gm, gd := t.Date(); gy == wy && gm == wm && gd == wd {
+		return t
+	}
+	_, end := t.ZoneBounds()
+	return end
+}
+
 // TokenBucket is one time-bucketed total of token usage.
 //
 // For sub-day durations (15m/1h), BucketStart is in UTC. For the 24h
-// zoom, BucketStart is in time.Local (parsed via dayStartLocal). Callers
-// rendering the value should not assume Location() == time.UTC.
+// zoom, BucketStart is in time.Local (the first instant of the local
+// calendar day; see localDayStart). Callers rendering the value should not
+// assume Location() == time.UTC.
 type TokenBucket struct {
 	BucketStart time.Time
 	Tokens      int64
@@ -953,15 +980,24 @@ ORDER BY bucket_epoch ASC
 // day in [from, to). aggExpr is a trusted compile-time SQL fragment — the
 // SUM(...) expression — and is NEVER user input (the two call sites pass
 // string literals), so the fmt.Sprintf into the query is safe. build
-// constructs a typed bucket from a local-midnight day start and the
-// aggregated value.
+// constructs a typed bucket from a day's first instant and the aggregated
+// value.
+//
+// The range is the civil days [civil(from), civil(to)), each read from the
+// raw argument in time.Local: the day containing `to` is excluded.
 //
 // The local_day(ts) call uses the Go-registered scalar function (see init()
 // above) so day grouping honours time.Local on every platform. Iteration
-// uses AddDate(0, 0, 1): it advances by one calendar day in time.Local,
-// producing a single bucket per DST transition day (23h spring-forward or
-// 25h fall-back). Add(24*time.Hour) would drift by one hour across each
-// transition and mis-bucket messages near local midnight.
+// steps civil dates held as UTC-dated values, which have no DST, so each
+// calendar day yields exactly one slot (23h spring-forward and 25h fall-back
+// days included). Each slot's key comes from its civil date, and its
+// BucketStart, like the SQL bounds, is the day's first instant via
+// localDayStart: local midnight, or the end of the gap when midnight does not
+// exist (America/Santiago, Havana, Atlantic/Azores; #547). A compounding
+// d.AddDate(0, 0, 1) walk in time.Local is wrong there: it lands on the
+// nonexistent midnight, is normalized to the previous day's 23:00, keeps that
+// shifted wall clock and emits the day before the gap twice.
+// Add(24*time.Hour) would drift by one hour across each transition.
 //
 // BucketStart values are in time.Local — callers must not assume UTC.
 func dailyBuckets[V int64 | float64, T any](
@@ -971,13 +1007,15 @@ func dailyBuckets[V int64 | float64, T any](
 	build func(start time.Time, v V) T,
 ) ([]T, error) {
 	start := time.Now()
-	from = DayStartLocal(from)
-	to = DayStartLocal(to)
-	if !to.After(from) {
+	fy, fm, fd := from.In(time.Local).Date()
+	ty, tm, td := to.In(time.Local).Date()
+	fromDay := time.Date(fy, fm, fd, 0, 0, 0, 0, time.UTC)
+	toDay := time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC)
+	if !toDay.After(fromDay) {
 		return nil, nil
 	}
-	fromStr := from.UTC().Format(tsFormat)
-	toStr := to.UTC().Format(tsFormat)
+	fromStr := localDayStart(fy, fm, fd).UTC().Format(tsFormat)
+	toStr := localDayStart(ty, tm, td).UTC().Format(tsFormat)
 	//nolint:gosec // G201: aggExpr is a controlled enum from internal call sites, not user input
 	query := fmt.Sprintf(`
 SELECT
@@ -1007,10 +1045,12 @@ ORDER BY day ASC
 		return nil, err
 	}
 
-	out := make([]T, 0, int(to.Sub(from)/(24*time.Hour))+1)
-	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
-		key := d.Format("2006-01-02")
-		out = append(out, build(d, totals[key]))
+	// UTC days are exactly 24h, so the capacity is the exact slot count.
+	out := make([]T, 0, int(toDay.Sub(fromDay)/(24*time.Hour)))
+	for day := fromDay; day.Before(toDay); day = day.AddDate(0, 0, 1) {
+		key := day.Format("2006-01-02")
+		y, m, d := day.Date()
+		out = append(out, build(localDayStart(y, m, d), totals[key]))
 	}
 	slog.Debug("cache.dailyBuckets",
 		"unit", unit,
@@ -1036,8 +1076,9 @@ func (c *Cache) ioTokenBucketsDaily(ctx context.Context, from, to time.Time) ([]
 // CostBucket is one time-bucketed total of USD cost.
 //
 // For sub-day durations (15m/1h), BucketStart is in UTC. For the 24h
-// zoom, BucketStart is in time.Local (parsed via dayStartLocal). Callers
-// rendering the value should not assume Location() == time.UTC.
+// zoom, BucketStart is in time.Local (the first instant of the local
+// calendar day; see localDayStart). Callers rendering the value should not
+// assume Location() == time.UTC.
 type CostBucket struct {
 	BucketStart time.Time
 	Cost        float64
