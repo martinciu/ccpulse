@@ -148,10 +148,10 @@ func timeToColumn(t time.Time, canvasW int, from, to time.Time) int {
 //     cache.IOTokenBuckets / cache.CostBuckets.
 //   - For 24h, the count is the number of local-tz (from.Location())
 //     calendar days in the range: k >= 0 with from.AddDate(0, 0, k).Before(to),
-//     DST-correct and O(1) via dayBucketCount. In a zone whose DST gap covers
-//     local midnight (America/Santiago, Havana, Asuncion) this is one less
-//     than the cache's 24h slice, which duplicates the day before the gap
-//     (#547). Callers only size the canvas and the underfilled threshold with
+//     DST-correct and O(1) via dayBucketCount. For local-midnight bounds on
+//     days that have a midnight it equals len of the cache's 24h slice, gap
+//     days strictly inside included (America/Santiago, Havana, Asuncion;
+//     #547). Callers only size the canvas and the underfilled threshold with
 //     it, never index a cache slice.
 //
 // Returns 0 for empty or reversed ranges.
