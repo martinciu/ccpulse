@@ -884,6 +884,10 @@ func DayStartLocal(t time.Time) time.Time {
 // Asuncion) it normalizes back onto the previous day's 23:00, so the
 // result is the end of the zone period that normalized value sits in.
 // (y, m, d) may be out of range and is normalized as time.Date does.
+// When local midnight occurs twice (a 01:00 -> 00:00 fall-back east of
+// UTC, e.g. Asia/Amman up to 2021), time.Date and therefore this function
+// return the later 00:00, not the first instant; only historical days are
+// affected (the last outside Antarctica in 2021).
 func localDayStart(y int, m time.Month, d int) time.Time {
 	t := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
 	wy, wm, wd := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Date()
@@ -898,8 +902,8 @@ func localDayStart(y int, m time.Month, d int) time.Time {
 //
 // For sub-day durations (15m/1h), BucketStart is in UTC. For the 24h
 // zoom, BucketStart is in time.Local (the first instant of the local
-// calendar day). Callers rendering the value should not assume
-// Location() == time.UTC.
+// calendar day; see localDayStart). Callers rendering the value should not
+// assume Location() == time.UTC.
 type TokenBucket struct {
 	BucketStart time.Time
 	Tokens      int64
@@ -985,14 +989,14 @@ ORDER BY bucket_epoch ASC
 // The local_day(ts) call uses the Go-registered scalar function (see init()
 // above) so day grouping honours time.Local on every platform. Iteration
 // steps civil dates held as UTC-dated values, which have no DST, so each
-// calendar day yields exactly one slot (23h spring-forward and 25h
-// fall-back days included). Each slot's key comes from its civil date, and
-// its BucketStart, like the SQL bounds, is the day's first instant via
-// localDayStart: local midnight, or the end of the gap when midnight does
-// not exist (America/Santiago, Havana, Asuncion; #547). A compounding
+// calendar day yields exactly one slot (23h spring-forward and 25h fall-back
+// days included). Each slot's key comes from its civil date, and its
+// BucketStart, like the SQL bounds, is the day's first instant via
+// localDayStart: local midnight, or the end of the gap when midnight does not
+// exist (America/Santiago, Havana, Atlantic/Azores; #547). A compounding
 // d.AddDate(0, 0, 1) walk in time.Local is wrong there: it lands on the
-// nonexistent midnight, is normalized to the previous day's 23:00, keeps
-// that shifted wall clock and emits the day before the gap twice.
+// nonexistent midnight, is normalized to the previous day's 23:00, keeps that
+// shifted wall clock and emits the day before the gap twice.
 // Add(24*time.Hour) would drift by one hour across each transition.
 //
 // BucketStart values are in time.Local — callers must not assume UTC.
@@ -1073,8 +1077,8 @@ func (c *Cache) ioTokenBucketsDaily(ctx context.Context, from, to time.Time) ([]
 //
 // For sub-day durations (15m/1h), BucketStart is in UTC. For the 24h
 // zoom, BucketStart is in time.Local (the first instant of the local
-// calendar day). Callers rendering the value should not assume
-// Location() == time.UTC.
+// calendar day; see localDayStart). Callers rendering the value should not
+// assume Location() == time.UTC.
 type CostBucket struct {
 	BucketStart time.Time
 	Cost        float64

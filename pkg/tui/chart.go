@@ -150,9 +150,9 @@ func timeToColumn(t time.Time, canvasW int, from, to time.Time) int {
 //     calendar days in the range: k >= 0 with from.AddDate(0, 0, k).Before(to),
 //     DST-correct and O(1) via dayBucketCount. For local-midnight bounds on
 //     days that have a midnight it equals len of the cache's 24h slice, gap
-//     days strictly inside included (America/Santiago, Havana, Asuncion;
-//     #547). Callers only size the canvas and the underfilled threshold with
-//     it, never index a cache slice.
+//     days strictly inside included (America/Santiago, Havana,
+//     Atlantic/Azores; #547). Callers only size the canvas and the
+//     underfilled threshold with it, never index a cache slice.
 //
 // Returns 0 for empty or reversed ranges.
 func bucketCountInRange(from, to time.Time, dur time.Duration) int {
@@ -296,7 +296,7 @@ const maxChartColumns = 50_000
 // degenerate.
 //
 // Callers clamp BEFORE bucket-aligning: alignment may step back across one
-// boundary, which is immaterial against a 20k ceiling.
+// boundary, which is immaterial against the maxChartColumns ceiling.
 //
 // Budgets columns via zoom.stride() — the same BarWidth+BarGap invariant
 // CanvasWidth lays out with, defensively clamped there — so a zoom's bar
