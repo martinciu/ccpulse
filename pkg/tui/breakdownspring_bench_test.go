@@ -43,7 +43,7 @@ func seedRemainingModelWith30dMessages(b *testing.B, now time.Time) (Model, *cac
 // rebuild cost reflects varying-height frames, not a memoized best case.
 //
 // renderBreakdownFrame paints the CHART only — the box beneath it
-// (renderBreakdownBox) runs on the same tick inside View() (model.go:876)
+// (renderBreakdownBox) runs on the same tick inside View() (model.go:962)
 // and is covered separately by the "box" sub-benchmark below, and the
 // leg-1-settle tick of a sequential swap (which pays an aggregate query
 // AND a synchronous render in one call) is covered by "swap"
@@ -105,13 +105,14 @@ func BenchmarkBreakdownAnimFrame(b *testing.B) {
 		}
 	})
 	// box measures renderBreakdownBox — the box render that runs on the SAME
-	// tick as renderBreakdownFrame inside View() (model.go:876) but was
-	// previously unbenchmarked, undercounting true per-tick cost by ~13%
-	// against the 16.7ms/60fps budget (measured 0.475ms at w=120 / 0.643ms
-	// at w=200, 102KB and 2064 allocs — ccpulse-475.16). Heights sweep
-	// mid-slide exactly like the chart sub-benchmarks above, against real
-	// seeded rows so the column-packing/overflow math runs against
-	// realistic content rather than an empty-placeholder shortcut.
+	// tick as renderBreakdownFrame inside View() (model.go:962) but was
+	// previously unbenchmarked, undercounting true per-tick cost against the
+	// 16.7ms/60fps budget (ccpulse-475.16). Heights sweep mid-slide exactly
+	// like the chart sub-benchmarks above, over the seeded fixture's rows.
+	// That fixture is a single "(no project)" row, so breakdownCell runs on
+	// only one of the four swept heights (h=4; h<=2 is the empty shell and
+	// h=3 is title-only), and the overflow and multi-column paths are not
+	// exercised here. The per-cell cost is measured by BenchmarkBreakdownCell.
 	b.Run("box", func(b *testing.B) {
 		m, c := seedBarModelWithMessages(b, int(chartUnitCost), now)
 		defer c.Close()
@@ -182,4 +183,19 @@ func BenchmarkBreakdownAnimFrame(b *testing.B) {
 			m.handleBreakdownSpringTick(m.springGen)
 		}
 	})
+}
+
+// BenchmarkBreakdownCell isolates the per-cell cost of breakdownCell, which
+// the "box" sub-benchmark above dilutes: its fixture is a single row
+// rendered on only one of the four swept heights. It exists because #478
+// rewrote the cell's fixed-width slots from lipgloss renders to fmt, and
+// that per-cell win is invisible in the box number. The row has a grouped
+// cost, an M-scale token count and a fractional percentage, so every slot
+// formatter runs.
+func BenchmarkBreakdownCell(b *testing.B) {
+	row := breakdownRow{Label: "main-project", CostUSD: 1234.4, Tokens: 1_500_000, CostPct: 62.6}
+	b.ReportAllocs()
+	for b.Loop() {
+		sinkString = breakdownCell(row, minCellW)
+	}
 }
