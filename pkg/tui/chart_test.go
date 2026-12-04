@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -767,6 +769,54 @@ func TestFormatBarValue_FitsBarWidth(t *testing.T) {
 					v, unit, label, w, budget)
 			}
 		}
+	}
+}
+
+// TestSlotFormatters_PrintableASCII pins the invariant breakdownCell relies
+// on (#478): its fmt "%*.*s" slots pad and cap by runes, and a rune equals
+// one terminal cell only for printable ASCII (0x20-0x7E). A control byte
+// (ESC, BEL, CR, TAB) or a non-ASCII rune from a slot formatter would
+// silently break the one-row-per-cell budget. The pct case mirrors the
+// expression breakdownCell builds inline.
+func TestSlotFormatters_PrintableASCII(t *testing.T) {
+	t.Parallel()
+	type slotCase struct {
+		formatter string
+		in        string
+		got       string
+	}
+	var tests []slotCase
+	for _, v := range []float64{
+		0, -1, 0.004, 0.45, 999.5, 999_999, 1e6, 1e300,
+		math.MaxFloat64, math.Inf(1), math.Inf(-1), math.NaN(),
+	} {
+		tests = append(tests, slotCase{
+			"formatBarValue(cost)", strconv.FormatFloat(v, 'g', -1, 64),
+			formatBarValue(v, chartUnitCost),
+		})
+	}
+	for _, n := range []int64{0, -1, 999, 999_999, 1e9, math.MaxInt64, math.MinInt64} {
+		tests = append(tests, slotCase{
+			"formatTokenCount", strconv.FormatInt(n, 10), formatTokenCount(n),
+		})
+	}
+	for _, p := range []float64{0, 37.4, 100} {
+		tests = append(tests, slotCase{
+			"pct", strconv.FormatFloat(p, 'g', -1, 64),
+			strconv.Itoa(int(math.Round(p))) + "%",
+		})
+	}
+	for _, tt := range tests {
+		t.Run(tt.formatter+" "+tt.in, func(t *testing.T) {
+			t.Parallel()
+			for i := range len(tt.got) {
+				if c := tt.got[i]; c < 0x20 || c > 0x7e {
+					t.Errorf("%s(%s) = %q: byte 0x%02x at offset %d is outside printable ASCII 0x20-0x7E",
+						tt.formatter, tt.in, tt.got, c, i)
+					return
+				}
+			}
+		})
 	}
 }
 

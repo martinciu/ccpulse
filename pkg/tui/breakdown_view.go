@@ -237,9 +237,12 @@ func breakdownCell(r breakdownRow, w int) string {
 	// N runes, the width left-pads to N. The cap is what holds the
 	// one-row-per-cell budget for an over-wide value, e.g. "$100,000" into
 	// costSlotW=7 or formatTokenCount(math.MaxInt64) into tokenSlotW=4
-	// (#475.31). Runes equal cells only because formatBarValue,
-	// formatTokenCount and the pct string are ASCII-only; a formatter that
-	// ever emits non-ASCII must go back to a lipgloss Width/MaxWidth style.
+	// (#475.31). Runes equal cells only for printable ASCII (0x20-0x7E),
+	// all that formatBarValue, formatTokenCount and the pct string emit
+	// (pinned by TestSlotFormatters_PrintableASCII). A formatter that ever
+	// emits anything else must go back to a lipgloss Width/MaxWidth style,
+	// which counts cells, plus termsafe.Printable for control bytes (as the
+	// label below uses): lipgloss passes control bytes through.
 	// fmt replaces those renders on this per-cell hot path on purpose
 	// (#478), against the CLAUDE.md "fixed-width slot" convention.
 	cost := fmt.Sprintf("%*.*s", costSlotW, costSlotW, formatBarValue(r.CostUSD, chartUnitCost))
