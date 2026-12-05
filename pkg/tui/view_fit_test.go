@@ -456,3 +456,47 @@ func TestBreakdownCell_OverflowValuesHeightConserved(t *testing.T) {
 		})
 	}
 }
+
+// TestBreakdownCell_ExactOutput pins breakdownCell's exact output, escapes
+// included, so a change to how the cost/tokens/pct slots are padded and
+// capped must stay byte-identical (#478). The goldens were captured from
+// the lipgloss slot renders before they were replaced with fmt verbs; update
+// them only for an intended output change, and a refactor of the slot
+// formatting must pass them unmodified. Runs under withForcedColor so a
+// colour profile is active: any styling a slot picked up would show up as
+// escapes.
+// Not parallel: withForcedColor mutates the global renderer.
+func TestBreakdownCell_ExactOutput(t *testing.T) {
+	withForcedColor(t)
+	cases := []struct {
+		name string
+		row  breakdownRow
+		w    int
+		want string
+	}{
+		{"cost_100000", breakdownRow{Label: "x", CostUSD: 100000, Tokens: 1000, CostPct: 50}, minCellW, "x                            $100,00    1k   50%"},
+		{"tokens_maxint64", breakdownRow{Label: "x", CostUSD: 1, Tokens: math.MaxInt64, CostPct: 50}, minCellW, "x                                 $1  9223   50%"},
+		{"pct_1e16", breakdownRow{Label: "x", CostUSD: 1, Tokens: 1000, CostPct: 1e16}, minCellW, "x                                 $1    1k  100%"},
+		{"pct_neg_1e16", breakdownRow{Label: "x", CostUSD: 1, Tokens: 1000, CostPct: -1e16}, minCellW, "x                                 $1    1k    0%"},
+		{"pct_nan", breakdownRow{Label: "x", CostUSD: 1, Tokens: 1000, CostPct: math.NaN()}, minCellW, "x                                 $1    1k    0%"},
+		{"cost_inf", breakdownRow{Label: "x", CostUSD: math.Inf(1), Tokens: 1000, CostPct: 50}, minCellW, "x                             $+InfG    1k   50%"},
+		{"cost_nan", breakdownRow{Label: "x", CostUSD: math.NaN(), Tokens: 1000, CostPct: 50}, minCellW, "x                               $NaN    1k   50%"},
+		{"sub_dollar", breakdownRow{Label: "ccpulse", CostUSD: 0.45, Tokens: 12340, CostPct: 37.4}, minCellW, "ccpulse                        $0.45   12k   37%"},
+		{"grouped_cost", breakdownRow{Label: "main-project", CostUSD: 1234.4, Tokens: 1_500_000, CostPct: 62.6}, minCellW, "main-project                  $1,234    2M   63%"},
+		{"wide_label", breakdownRow{Label: "プロジェクト-ccpulse", CostUSD: 12.5, Tokens: 999, CostPct: 5}, minCellW, "プロジェクト-ccpulse             $13   999    5%"},
+		{"narrow_w20", breakdownRow{Label: "ccpulse", CostUSD: 0.45, Tokens: 12340, CostPct: 37.4}, 20, "ccp  $0.45   12k   3"},
+		{"long_label", breakdownRow{Label: "a-very-long-project-label-that-overflows", CostUSD: 1, Tokens: 1000, CostPct: 50}, minCellW, "a-very-long-project-label-th      $1    1k   50%"},
+		{"pct_half", breakdownRow{Label: "x", CostUSD: 1, Tokens: 1000, CostPct: 0.5}, minCellW, "x                                 $1    1k    1%"},
+		{"cost_slot_exact", breakdownRow{Label: "x", CostUSD: 12345, Tokens: 1000, CostPct: 50}, minCellW, "x                            $12,345    1k   50%"},
+		{"tokens_slot_exact", breakdownRow{Label: "x", CostUSD: 1, Tokens: 472_000, CostPct: 50}, minCellW, "x                                 $1  472k   50%"},
+		{"zero", breakdownRow{Label: "x", CostUSD: 0, Tokens: 0, CostPct: 0}, minCellW, "x                                 $0     0    0%"},
+		{"cost_neg_inf", breakdownRow{Label: "x", CostUSD: math.Inf(-1), Tokens: -5, CostPct: 50}, minCellW, "x                                 $0     0   50%"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := breakdownCell(tc.row, tc.w); got != tc.want {
+				t.Errorf("breakdownCell(%+v, %d)\n got %q\nwant %q", tc.row, tc.w, got, tc.want)
+			}
+		})
+	}
+}

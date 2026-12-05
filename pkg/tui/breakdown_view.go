@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -232,19 +233,21 @@ func breakdownCell(r breakdownRow, w int) string {
 		pct = 100
 	}
 
-	// MaxWidth(N).Inline(true) on every fixed-width slot (not just the
-	// label) guarantees the one-row-per-cell budget structurally: Width()
-	// alone is a minimum, not a cap, so an over-wide value (e.g.
-	// formatBarValue's "$100,000" into costSlotW=7, or
-	// formatTokenCount(math.MaxInt64) into tokenSlotW=4) would otherwise
-	// wrap the cell across multiple rows (#475.31).
-	slotStyle := lipgloss.NewStyle().Inline(true)
-	cost := slotStyle.Width(costSlotW).MaxWidth(costSlotW).Align(lipgloss.Right).Render(
-		formatBarValue(r.CostUSD, chartUnitCost))
-	tokens := slotStyle.Width(tokenSlotW).MaxWidth(tokenSlotW).Align(lipgloss.Right).Render(
-		formatTokenCount(r.Tokens))
-	pctCell := slotStyle.Width(pctSlotW).MaxWidth(pctSlotW).Align(lipgloss.Right).Render(
-		fmt.Sprintf("%d%%", int(math.Round(pct))))
+	// %*.*s both pads and caps each slot: the precision keeps the leftmost
+	// N runes, the width left-pads to N. The cap is what holds the
+	// one-row-per-cell budget for an over-wide value, e.g. "$100,000" into
+	// costSlotW=7 or formatTokenCount(math.MaxInt64) into tokenSlotW=4
+	// (#475.31). Runes equal cells only for printable ASCII (0x20-0x7E),
+	// all that formatBarValue, formatTokenCount and the pct string emit
+	// (pinned by TestSlotFormatters_PrintableASCII). A formatter that ever
+	// emits anything else must go back to a lipgloss Width/MaxWidth style,
+	// which counts cells, plus termsafe.Printable for control bytes (as the
+	// label below uses): lipgloss passes control bytes through.
+	// fmt replaces those renders on this per-cell hot path on purpose
+	// (#478), against the CLAUDE.md "fixed-width slot" convention.
+	cost := fmt.Sprintf("%*.*s", costSlotW, costSlotW, formatBarValue(r.CostUSD, chartUnitCost))
+	tokens := fmt.Sprintf("%*.*s", tokenSlotW, tokenSlotW, formatTokenCount(r.Tokens))
+	pctCell := fmt.Sprintf("%*.*s", pctSlotW, pctSlotW, strconv.Itoa(int(math.Round(pct)))+"%")
 	right := cost + "  " + tokens + "  " + pctCell
 	rw := lipgloss.Width(right)
 	labelW := max(w-rw-1, 3)
