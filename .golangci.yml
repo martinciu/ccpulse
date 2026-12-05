@@ -37,6 +37,7 @@ linters:
     - noctx        # DB/HTTP/exec calls must use *Context variants (#355)
     # security (added in #354)
     - gosec        # security: credentials, perms, SQL, paths, subprocess
+    - nolintlint   # nolint directives must name the linter and explain why
 
   settings:
     errcheck:
