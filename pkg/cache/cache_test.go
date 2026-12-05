@@ -2044,13 +2044,75 @@ func TestSubDayBuckets_EmptyOrInvertedRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tokens, err := c.IOTokenBuckets(t.Context(), dur, tc.from, tc.to)
 			if tokens != nil || err != nil {
-				t.Errorf("IOTokenBuckets(%s): got %v, %v; want nil, nil", tc.name, tokens, err)
+				t.Errorf("IOTokenBuckets: got %#v, %v; want nil, nil", tokens, err)
 			}
 			cost, err := c.CostBuckets(t.Context(), dur, tc.from, tc.to)
 			if cost != nil || err != nil {
-				t.Errorf("CostBuckets(%s): got %v, %v; want nil, nil", tc.name, cost, err)
+				t.Errorf("CostBuckets: got %#v, %v; want nil, nil", cost, err)
 			}
 		})
+	}
+}
+
+// TestSubDayBuckets_RowOnAlignedFrom pins the inclusive lower bound
+// (ts >= from) of the sub-day query shared by IOTokenBuckets and
+// CostBuckets: a row stamped exactly on the aligned from boundary lands in
+// bucket 0 rather than being dropped.
+func TestSubDayBuckets_RowOnAlignedFrom(t *testing.T) {
+	c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tab, _ := pricing.Load()
+
+	from := time.Date(2026, 5, 9, 10, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 5, 9, 11, 0, 0, 0, time.UTC)
+	msgs := []parse.Message{
+		{
+			SessionID: "s1", ProjectSlug: "p", Model: "claude-sonnet-4-6",
+			Timestamp: from, InputTokens: 1000, OutputTokens: 500,
+		},
+	}
+	if err := c.InsertMessages(t.Context(), msgs, tab); err != nil {
+		t.Fatal(err)
+	}
+
+	tokens, err := c.IOTokenBuckets(t.Context(), 15*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 4 {
+		t.Fatalf("IOTokenBuckets: want 4 buckets, got %d: %+v", len(tokens), tokens)
+	}
+	for i, b := range tokens {
+		want := int64(0)
+		if i == 0 {
+			want = 1500
+		}
+		if b.Tokens != want {
+			t.Errorf("IOTokenBuckets bucket[%d].Tokens = %d, want %d", i, b.Tokens, want)
+		}
+	}
+
+	cost, err := c.CostBuckets(t.Context(), 15*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cost) != 4 {
+		t.Fatalf("CostBuckets: want 4 buckets, got %d: %+v", len(cost), cost)
+	}
+	for i, b := range cost {
+		if i == 0 {
+			if b.Cost <= 0 {
+				t.Errorf("CostBuckets bucket[0].Cost = %v, want > 0", b.Cost)
+			}
+			continue
+		}
+		if b.Cost != 0 {
+			t.Errorf("CostBuckets bucket[%d].Cost = %v, want 0", i, b.Cost)
+		}
 	}
 }
 
