@@ -297,8 +297,9 @@ type Model struct {
 	springTargetRatios []float64
 	springActive       bool
 	// springGen is bumped each time a new animation arms (beginUnitAnimation,
-	// beginIntroAnimation, QuotaMsg late-arrival arm). Every tea.Tick →
-	// springTickMsg{} schedule captures the current value, and the handler
+	// beginIntroAnimation, QuotaMsg late-arrival arm). Every springTickMsg is
+	// scheduled through springTickCmd / springHoldCmd (springs.go), which
+	// capture the generation passed at schedule time, and the handler
 	// drops ticks whose gen doesn't match. This is what stops rapid 'u'
 	// presses from stacking the previous animation's still-pending tick on
 	// top of the new animation's tick and accelerating it (#218).
@@ -834,10 +835,7 @@ func (m *Model) handleUnitKey() tea.Cmd {
 	// frame of refreshChart's new-unit content before the
 	// first tick paints the falling old-unit chart.
 	m.renderSpringFrame()
-	gen := m.springGen
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(m.springGen)
 }
 
 // effectiveKind is the panel the model is heading toward: the queued swap
@@ -923,10 +921,7 @@ func (m *Model) handleBreakdownKey(want breakdownKind) tea.Cmd {
 	if !m.springActive {
 		return nil
 	}
-	gen := m.springGen
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(m.springGen)
 }
 
 // View implements tea.Model; it renders the full TUI frame — header quota bars, separator, and token histogram.

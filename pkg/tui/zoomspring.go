@@ -183,11 +183,8 @@ func (m *Model) handleZoomKey() tea.Cmd {
 		m.renderZoomBarFrame(0)
 	}
 
-	gen := m.springGen
 	return tea.Batch(
-		tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-			return springTickMsg{gen: gen}
-		}),
+		springTickCmd(m.springGen),
 		m.scheduleNowTick(),
 	)
 }
@@ -314,7 +311,5 @@ func (m *Model) handleZoomSpringTick(gen int) tea.Cmd {
 		m.renderZoomBarFrame(r)
 	}
 
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(gen)
 }
