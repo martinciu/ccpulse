@@ -227,10 +227,10 @@ func paddedFrom(to time.Time, zoom ZoomLevel, n int) time.Time {
 // The chart's horizontal extent is set by DATA, not by the viewport: it spans
 // earliest-message → now at every zoom (#53). That makes the LOGICAL canvas
 // width a function of the single oldest row, and cache.IOTokenBuckets /
-// CostBuckets zero-FILL the whole range behind it (`make([]TokenBucket, n)`).
-// One row stamped with Go's zero time put the 1h zoom at ~17.7M buckets and the
-// 15m zoom at ~71M, so the TUI could not paint a first frame before exhausting
-// memory (#527) — unclamped it passed 10.6GB and was still climbing.
+// CostBuckets zero-FILL one bucket per interval across the whole range behind
+// it. One row stamped with Go's zero time put the 1h zoom at ~17.7M buckets
+// and the 15m zoom at ~71M, so the TUI could not paint a first frame before
+// exhausting memory (#527) — unclamped it passed 10.6GB and was still climbing.
 //
 // pkg/parse now rejects the zero-timestamp row at the door, so this is the
 // backstop for every OTHER route a far-past timestamp can take into the cache:
