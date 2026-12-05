@@ -43,7 +43,7 @@ func seedRemainingModelWith30dMessages(b *testing.B, now time.Time) (Model, *cac
 // rebuild cost reflects varying-height frames, not a memoized best case.
 //
 // renderBreakdownFrame paints the CHART only — the box beneath it
-// (renderBreakdownBox) runs on the same tick inside View() (model.go:962)
+// (renderBreakdownBox) runs on the same tick inside View() (model.go)
 // and is covered separately by the "box" sub-benchmark below, and the
 // leg-1-settle tick of a sequential swap (which pays an aggregate query
 // AND a synchronous render in one call) is covered by "swap"
@@ -105,7 +105,7 @@ func BenchmarkBreakdownAnimFrame(b *testing.B) {
 		}
 	})
 	// box measures renderBreakdownBox — the box render that runs on the SAME
-	// tick as renderBreakdownFrame inside View() (model.go:962) but was
+	// tick as renderBreakdownFrame inside View() (model.go) but was
 	// previously unbenchmarked, undercounting true per-tick cost against the
 	// 16.7ms/60fps budget (ccpulse-475.16). Heights sweep mid-slide exactly
 	// like the chart sub-benchmarks above, over the seeded fixture's rows.
@@ -132,7 +132,7 @@ func BenchmarkBreakdownAnimFrame(b *testing.B) {
 		}
 	})
 	// swap measures the leg-1-settle tick of a sequential swap
-	// (breakdownspring.go:99-111) — the one tick shape #475 genuinely adds
+	// (breakdownspring.go) — the one tick shape #475 genuinely adds
 	// on top of the single-phase show/hide slide: on the frame where leg
 	// one's spring crosses the settle threshold, handleBreakdownSpringTick
 	// arms leg two (which pays the ONE aggregate query for the incoming

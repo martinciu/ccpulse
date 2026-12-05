@@ -92,7 +92,7 @@ func TestProjectAggregates_WindowFilter(t *testing.T) {
 }
 
 // TestProjectAggregates_CostPctClamped guards the max(0, min(100, ...)) clamp
-// at projects.go:63 (mirrors TestModelAggregates_CostPctClamped in
+// in ProjectAggregates (mirrors TestModelAggregates_CostPctClamped in
 // models_test.go, same fixture shape). Two rows whose costs nearly cancel
 // drive the window total toward zero while an individual project's CostUSD
 // stays large, so the unclamped ratio out[i].CostUSD/total*100 blows out to

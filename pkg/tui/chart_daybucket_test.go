@@ -34,7 +34,7 @@ func mustLoadLocation(t *testing.T, name string) *time.Location {
 // bucketCountInRangeWalk is the pre-#542 reference implementation of
 // bucketCountInRange: it counts 24h buckets by walking one day at a time
 // via AddDate(0,0,1) rather than computing the count arithmetically (see
-// chart.go's dayBucketCount for the O(1) replacement). Kept here as an
+// geometry.go's dayBucketCount for the O(1) replacement). Kept here as an
 // oracle for the property tests below.
 //
 // This walk is NOT a perfect ground truth: bucketCountInRangeFresh below
@@ -58,7 +58,7 @@ func bucketCountInRangeWalk(from, to time.Time, dur time.Duration) int {
 // the count of k >= 0 with from.AddDate(0, 0, k).Before(to), each k
 // computed FRESH from the original `from` — never compounding through a
 // previous AddDate result. This is exactly the definition dayBucketCount's
-// doc comment (chart.go) promises bucketCountInRange computes; the property
+// doc comment (geometry.go) promises bucketCountInRange computes; the property
 // tests below hold bucketCountInRange to this definition with ZERO
 // exceptions, across zones, midnight and non-midnight `from`, DST gaps
 // included. O(n) in the day span — test-only, never used on a hot path.
@@ -122,7 +122,7 @@ var dayBucketZoneOrder = []string{
 //     implementation) is tallied, not asserted per-case: the walk is a
 //     compounding AddDate chain, and once its running wall clock crosses a
 //     DST gap it keeps the shifted time for every subsequent day (see
-//     dayBucketCount's doc comment in chart.go) — so the walk itself can
+//     dayBucketCount's doc comment in geometry.go) — so the walk itself can
 //     disagree with the correct definition. After the sweep, the tallies
 //     are checked against what's actually expected:
 //     - "morning" (nowhere near any tested zone's gap) must never diverge,
@@ -237,7 +237,7 @@ func TestDayBucketCount_PropertySweep(t *testing.T) {
 // randomized `to` offsets — using a fixed seed for reproducibility. Unlike
 // the property sweep above, this makes NO exception: bucketCountInRange
 // must equal the fresh definition in every case, since that IS its
-// contract (chart.go's dayBucketCount doc comment).
+// contract (geometry.go's dayBucketCount doc comment).
 func TestDayBucketCount_RandomizedSweep(t *testing.T) {
 	const seed = 542
 	const iterations = 600

@@ -1261,7 +1261,8 @@ func TestViewRendersFadeIndicator(t *testing.T) {
 
 // TestNewModel_DefaultsToCost guards the issue #209 contract: a freshly
 // constructed Model must start in cost-mode (m.unitIdx == chartUnitCost)
-// before any user input. Resets-on-launch wording lives in model.go:115.
+// before any user input. The launch-default wording lives on Deps.UIState
+// in model.go.
 func TestNewModel_DefaultsToCost(t *testing.T) {
 	m := New(Deps{})
 	if got, want := m.unitIdx, int(chartUnitCost); got != want {
@@ -4150,7 +4151,7 @@ func TestIntro_OneShot_NoReArmOnSecondWindowSize(t *testing.T) {
 }
 
 func TestIntro_RefreshMsgBeforeWindowSizeMsg(t *testing.T) {
-	// Production startup ordering: cmd/ccpulse/main.go:329 fires
+	// Production startup ordering: runTUI in cmd/ccpulse/tui.go fires
 	// p.Send(tui.RefreshMsg{}) in a goroutine, which often arrives
 	// BEFORE bubbletea's initial WindowSizeMsg. Confirmed via
 	// runtime trace. If maybeArmIntro armed at m.w=0, the subsequent
@@ -4194,9 +4195,9 @@ func TestIntro_RefreshMsgBeforeWindowSizeMsg(t *testing.T) {
 
 func TestIntro_SurvivesInitialRefreshMsgRace(t *testing.T) {
 	// Real-world startup race: WindowSizeMsg arms the intro, then the
-	// initial RefreshMsg from main.go (cmd/ccpulse/main.go:329) fires
+	// initial RefreshMsg from runTUI (cmd/ccpulse/tui.go) fires
 	// before the first spring tick. refreshChart()'s spring-abort
-	// logic (model.go:1079) would kill the intro if not guarded.
+	// logic (series.go) would kill the intro if not guarded.
 	//
 	// Visual probe: the chart body must still contain no bar block
 	// characters after the RefreshMsg — i.e. the viewport is still
@@ -4236,9 +4237,9 @@ func TestIntro_SurvivesInitialRefreshMsgRace(t *testing.T) {
 }
 
 func TestIntro_RealisticStartupSequence(t *testing.T) {
-	// Mimic exactly what cmd/ccpulse/main.go does at startup:
+	// Mimic exactly what runTUI (cmd/ccpulse/tui.go) does at startup:
 	//   1. WindowSizeMsg (bubbletea-injected)
-	//   2. RefreshMsg from line 329 (initial refresh)
+	//   2. RefreshMsg from runTUI's initial-refresh goroutine
 	//   3. Possibly more RefreshMsg from watcher
 	//   4. IndexProgressMsg Active:true then Active:false from backfill
 	//   5. RefreshMsg from backfill completion
@@ -6352,7 +6353,7 @@ func TestHandleQuotaMsg_ScopedRowGrowth_ResyncsViewportHeight(t *testing.T) {
 }
 
 // TestHandleWindowSize_RebuildsScopedBars guards the resize call site
-// (handleWindowSize, model.go:478): tests elsewhere call rebuildScopedBars
+// (handleWindowSize, model.go): tests elsewhere call rebuildScopedBars
 // directly via newScopedTestModel, so a regression that dropped the call
 // from handleWindowSize itself would be invisible to the suite. This test
 // drives a real tea.WindowSizeMsg through Update — the production path —

@@ -327,17 +327,17 @@ func TestProjectsSpringTick_SkipsRenderAtUnchangedHeight(t *testing.T) {
 }
 
 // TestProjectsSpringTick_RepaintsOnHeaderHeightChange (#477): the render-gate
-// clause `|| m.viewport.Height != m.chartHeight()` (breakdownspring.go:144)
+// clause `|| m.viewport.Height != m.chartHeight()` (breakdownspring.go)
 // is the ONLY re-sync for a mid-slide header height change — handleQuotaMsg
 // skips applyBreakdownResize while a breakdown spring is active
-// (pkg/tui/model.go:678), so nothing else notices headerContentRows growing
+// (pkg/tui/model.go), so nothing else notices headerContentRows growing
 // or shrinking mid-slide until this gate fires on the next tick. Mutation-
 // verified uncovered: deleting the clause leaves the full suite green.
 //
 // Probe: arm a show slide (frame 0 is the no-touch steady frame, per
 // beginBreakdownAnimation's doc comment, so viewport.Height still reflects
 // the PRE-grow chartHeight()), plant a sentinel, then grow the header in
-// place — same lever newScopedTestModel uses (model_test.go:5967-5990):
+// place — same lever newScopedTestModel uses (model_test.go):
 // headerContentRows 2→3. One constructed tick follows. Per the sibling test
 // above, the fixture's first tick is height-preserving for breakdownAnimH
 // (r moves off 0 but lerpInt still rounds to the starting height), so the
@@ -385,8 +385,8 @@ func TestProjectsSpringTick_RepaintsOnHeaderHeightChange(t *testing.T) {
 }
 
 // TestProjectsSlide_ScrollRepaintsMidSlide (#477) covers the mid-slide
-// scroll repaint branches in scrollLeft/scrollRight (pkg/tui/viewport.go:114,
-// :130): a scroll arriving as its own Update message while springKind ==
+// scroll repaint branches in scrollLeft/scrollRight (pkg/tui/viewport.go): a
+// scroll arriving as its own Update message while springKind ==
 // springKindBreakdown must repaint the viewport immediately via
 // renderBreakdownFrame, since the tick's render-skip gate only fires on the
 // next integer-height step and never sees a scroll. Mutation-verified
@@ -396,9 +396,10 @@ func TestProjectsSpringTick_RepaintsOnHeaderHeightChange(t *testing.T) {
 // The repaint in this branch is unconditional — it does not depend on setX
 // actually moving the offset — so the probe calls scrollLeft/scrollRight
 // DIRECTLY (established precedent throughout model_test.go, e.g.
-// model_test.go:2078-2080) and never asserts on m.viewportXOffset; whether
-// this fixture's offset is already clamp-pinned at an edge is irrelevant to
-// what's being pinned here and keeps the probe non-flaky regardless.
+// TestScrollHelpers_UpdateShadowOffset) and never asserts on
+// m.viewportXOffset; whether this fixture's offset is already clamp-pinned at
+// an edge is irrelevant to what's being pinned here and keeps the probe
+// non-flaky regardless.
 func TestProjectsSlide_ScrollRepaintsMidSlide(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1014,7 +1015,7 @@ func TestNowTick_MidSlide_ViewportHeightSynced(t *testing.T) {
 // breakdownModels is already asserted — breakdownTargetHeight() floors at 4
 // even with zero rows (pkg/tui/viewport.go), so it follows mechanically from
 // the kind assertion above and a tall-enough terminal. Worse, the box's
-// TITLE is drawn from m.breakdownRowsKind (pkg/tui/model.go:887), not
+// TITLE is drawn from m.breakdownRowsKind (View() in pkg/tui/model.go), not
 // m.breakdown — so a mutant that hard-cuts m.breakdown to breakdownModels but
 // leaves breakdownRowsKind/breakdownRows pointing at the stale projects data
 // (or nils them out) passed every assertion here while the user saw the
@@ -1036,7 +1037,7 @@ func assertSwapCompletesHardCut(t *testing.T, m *Model) {
 	// above (breakdownTargetHeight() floors at 4 with zero rows) and would
 	// pass even if the box were showing the OUTGOING kind's stale content.
 	if m.breakdownRowsKind != breakdownModels {
-		t.Fatalf("breakdownRowsKind=%d after abort, want breakdownModels (the box's title is drawn from this field, not m.breakdown — pkg/tui/model.go:887)", m.breakdownRowsKind)
+		t.Fatalf("breakdownRowsKind=%d after abort, want breakdownModels (the box's title is drawn from this field, not m.breakdown — View() in pkg/tui/model.go)", m.breakdownRowsKind)
 	}
 	if len(m.breakdownRows) == 0 {
 		t.Fatal("breakdownRows empty after abort, want populated (models panel must actually have content, not just a committed kind)")
@@ -1198,8 +1199,8 @@ func TestNowTick_MidSwapAbort_CompletesSwap(t *testing.T) {
 // the trio above covers the three non-keypress ones (handleWindowSize,
 // handleRefresh, handleNowTick). The remaining two are user keypresses that
 // reach the SAME abort block through a different route:
-//   - 'u' -> handleUnitKey -> beginUnitAnimation -> refreshChart (pkg/tui/springs.go:349)
-//   - 'z' -> handleZoomKey -> refreshChart directly (pkg/tui/zoomspring.go:122)
+//   - 'u' -> handleUnitKey -> beginUnitAnimation -> refreshChart (pkg/tui/springs.go)
+//   - 'z' -> handleZoomKey -> refreshChart directly (pkg/tui/zoomspring.go)
 //
 // Both had zero coverage of the mid-swap-abort interaction despite #485
 // changing user-visible behaviour on both paths: TestProjectsKey_AbortsInflightZoom

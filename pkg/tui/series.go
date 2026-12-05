@@ -451,7 +451,7 @@ func emptyPlaceholder(w, h int) string {
 // peakOfVisibleSlice returns the maximum of values[xOff : xOff+visibleN],
 // clamped to slice bounds. Returns 0 for an empty slice or non-positive
 // width — niceCeilingFloat handles peak=0 by returning 0 and buildChart
-// guards WithMaxValue against zero (chart.go:613-614).
+// guards WithMaxValue against zero (chart.go).
 //
 // Used by both refreshChart's post-anchor peak computation and
 // renderWindow's windowed steady-state scroll render to compute the

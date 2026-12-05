@@ -41,13 +41,13 @@ These env vars override `config.toml` at runtime — useful for testing against 
 
 ### Data flow
 
-1. `cmd/ccpulse/main.go` (`runTUI`) wires all packages together:
+1. `cmd/ccpulse/tui.go` (`runTUI`) wires all packages together:
    - Opens `cache.Cache` (SQLite at `~/.cache/ccpulse/state.db`); runs `integrity_check` and auto-rebuilds on corruption.
    - Starts `watcher.Watcher` goroutine watching `~/.claude/projects/` for `.jsonl` WRITE/CREATE events (debounced 100 ms).
    - On each event: `parse.ParseFromOffsetWithErrors` tails the file from the last byte offset → `cache.InsertMessages` (writes `cwd` and `git_branch` captured per-message from the JSONL envelope) → sends `tui.RefreshMsg` to the Bubble Tea program.
    - `ccpulse index` does a full cold walk via `parse.Walk`.
 
-2. The TUI (`pkg/tui`) is a pure Bubble Tea model. It renders a single view: a bordered header with side-by-side 5h and 7d quota bars (`bubbles/progress`), followed by a horizontally-scrollable bar chart (`ntcharts/barchart`) of token usage per time bucket, heat-coloured relative to the peak bucket. On `RefreshMsg` it calls `status.Compute` (for the quota window) and `cache.OutputTokenBuckets` (for the histogram at the current zoom level; output tokens only since issue #209 — see the cost branch for the rate-weighted blend) and redraws. Defaults to the cost view on launch. The `z` key cycles zoom (15m / 1h / 24h); `←`/`→` scroll the chart; `?` toggles a full-help overlay. The TUI never writes to the cache.
+2. The TUI (`pkg/tui`) is a pure Bubble Tea model. It renders a single view: a bordered header with side-by-side 5h and 7d quota bars (`bubbles/progress`), followed by a horizontally-scrollable bar chart (`ntcharts/barchart`) of token usage per time bucket, heat-coloured relative to the peak bucket. On `RefreshMsg` it calls `status.Compute` (for the quota window) and `cache.IOTokenBuckets` (for the histogram at the current zoom level; input + output tokens since issue #232 — `cache.CostBuckets` carries the rate-weighted blend for the cost view) and redraws. Defaults to the cost view on launch. The `z` key cycles zoom (15m / 1h / 24h); `←`/`→` scroll the chart; `?` toggles a full-help overlay. The TUI never writes to the cache.
 
 ### Package map
 
@@ -55,7 +55,7 @@ These env vars override `config.toml` at runtime — useful for testing against 
 |---|---|
 | `cmd/ccpulse` | Cobra CLI wiring: `runTUI`, `status`, `index`, `config`, `doctor`, `version` |
 | `pkg/parse` | JSONL transcript → `[]Message`; `ParseFromOffsetWithErrors` for incremental tail; expands informative `usage.iterations` into per-model attempt rows (`:it:` message-id suffix); admits an assistant line only with a transcript envelope (non-empty `sessionId` + `uuid`, usable timestamp); refusals are `ParseError`s classified by sentinel, tallied per file by `ScanAdmission` for `doctor` |
-| `pkg/cache` | SQLite via `modernc.org/sqlite`; schema embedded in `schema.sql`; tracks file cursors (`files` table), per-message rows in `messages` (including `cwd` / `git_branch` from JSONL), and time-bucketed output-token aggregates (`OutputTokenBuckets`) |
+| `pkg/cache` | SQLite via `modernc.org/sqlite`; schema embedded in `schema.sql`; tracks file cursors (`files` table), per-message rows in `messages` (including `cwd` / `git_branch` from JSONL), and time-bucketed token and cost aggregates (`IOTokenBuckets`, `CostBuckets`) |
 | `pkg/watcher` | fsnotify wrapper with 100 ms debounce; auto-subscribes new subdirectories |
 | `pkg/pricing` | Embeds `pricing.json`; `Table.CostFor(Message)` returns USD cost |
 | `pkg/status` | 5-hour rolling window + 7-day window computation; tier → token ceiling mapping; consumed by TUI header and `status --json` |

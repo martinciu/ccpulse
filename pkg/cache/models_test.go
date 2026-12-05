@@ -166,7 +166,7 @@ func TestModelAggregates_UnpricedModelRetained(t *testing.T) {
 }
 
 // TestModelAggregates_CostPct asserts the %-of-window-cost column, mirroring
-// TestProjectAggregates_RollupAndNoProject (projects_test.go:67-70). The
+// TestProjectAggregates_RollupAndNoProject (projects_test.go). The
 // dated-variant fold is the case worth guarding here: two dated variants of
 // the same canonical model must fold into ONE row before the percentage is
 // computed, so the row reports their COMBINED share of the window cost — a
@@ -202,13 +202,13 @@ func TestModelAggregates_CostPct(t *testing.T) {
 	}
 }
 
-// TestModelAggregates_CostPctClamped guards the max(0, min(100, ...)) clamp at
-// models.go:93. Two rows whose costs nearly cancel drive the window total
-// toward zero while an individual model's CostUSD stays large, so the
-// unclamped ratio a.CostUSD/total*100 blows out to roughly +/-1e15 (see the
-// clamp comment at models.go:86-92: token counts are never validated on
-// ingest, so a mixed-sign cost_usd_estimate can produce exactly this shape).
-// Reverting the clamp to the plain division must fail this test.
+// TestModelAggregates_CostPctClamped guards the max(0, min(100, ...)) clamp in
+// ModelAggregates (models.go). Two rows whose costs nearly cancel drive the
+// window total toward zero while an individual model's CostUSD stays large, so
+// the unclamped ratio a.CostUSD/total*100 blows out to roughly +/-1e15 (see the
+// clamp's comment there: token counts are never validated on ingest, so a
+// mixed-sign cost_usd_estimate can produce exactly this shape). Reverting the
+// clamp to the plain division must fail this test.
 func TestModelAggregates_CostPctClamped(t *testing.T) {
 	t.Parallel()
 	c := newModelTestCache(t)
@@ -335,11 +335,11 @@ func TestModelAggregates_OnlyZeroContributionRowsYieldsEmpty(t *testing.T) {
 // tokens>0/cost==0, this covers tokens==0/cost>0. ModelAggregate.Tokens is
 // SUM(input_tokens + output_tokens) only, while cost_usd_estimate also prices
 // cache_read_tokens / cache_write_5m_tokens / cache_write_1h_tokens
-// (pkg/pricing/pricing.go:187-191), so a cache-read-dominated turn can have
-// zero I/O tokens and still carry real cost. Weakening the filter's condition
-// from `a.CostUSD == 0 && a.Tokens == 0` to `a.Tokens == 0` alone would drop
-// this row — this fixture is the one that catches it, since no other fixture
-// in this file has Tokens==0 with CostUSD!=0.
+// (Table.CostFor in pkg/pricing/pricing.go), so a cache-read-dominated turn
+// can have zero I/O tokens and still carry real cost. Weakening the filter's
+// condition from `a.CostUSD == 0 && a.Tokens == 0` to `a.Tokens == 0` alone
+// would drop this row — this fixture is the one that catches it, since no
+// other fixture in this file has Tokens==0 with CostUSD!=0.
 func TestModelAggregates_CacheOnlyTurnRetained(t *testing.T) {
 	t.Parallel()
 	c := newModelTestCache(t)
@@ -376,11 +376,11 @@ func TestModelAggregates_CacheOnlyTurnRetained(t *testing.T) {
 // IEEE-754 makes exact negations sum to exactly 0.0 rather than some
 // near-zero residue.
 //
-// This is a recorded decision (see the comment at models.go:107-121), not an
-// accident of where the filter sits: such a row contributes zero to every
-// panel total whether shown or not, and mixed-sign token counts are already
-// malformed input — the same premise TestModelAggregates_CostPctClamped's
-// clamp rests on.
+// This is a recorded decision (see the zero-contribution filter comment in
+// ModelAggregates, models.go), not an accident of where the filter sits: such
+// a row contributes zero to every panel total whether shown or not, and
+// mixed-sign token counts are already malformed input — the same premise
+// TestModelAggregates_CostPctClamped's clamp rests on.
 //
 // The two rows deliberately use DIFFERENT raw ids (a base id and its dated
 // variant) that fold to the SAME canonical model, rather than one raw id

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/martinciu/ccpulse/pkg/cache"
 	"github.com/martinciu/ccpulse/pkg/channel"
 	"github.com/martinciu/ccpulse/pkg/config"
+	"github.com/martinciu/ccpulse/pkg/devlog"
 	"github.com/martinciu/ccpulse/pkg/ingest"
 	"github.com/martinciu/ccpulse/pkg/pricing"
 	"github.com/martinciu/ccpulse/pkg/projects"
@@ -132,4 +134,20 @@ func expand(p string) string {
 		return home + p[1:]
 	}
 	return p
+}
+
+// initDevlog wraps devlog.Init and surfaces failures to w (typically
+// os.Stderr) along with a remediation hint. Devlog is best-effort, so
+// errors are non-fatal — they only mean slog output is now going to
+// io.Discard for the rest of the run.
+func initDevlog(isDev bool, cacheDir string, level slog.Level, w io.Writer) io.Closer {
+	closer, err := devlog.Init(devlog.Options{
+		IsDev:    isDev,
+		CacheDir: cacheDir,
+		Level:    level,
+	})
+	if err != nil {
+		fmt.Fprintf(w, "devlog init failed: %v (log disabled; check %s permissions)\n", err, cacheDir)
+	}
+	return closer
 }

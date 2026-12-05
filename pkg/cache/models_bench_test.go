@@ -14,8 +14,8 @@ import (
 // benchstat can pair the two across siblings. Its purpose is to confirm the
 // Go-side canonical fold does not turn a cheap query into an allocation
 // story — including at the high cardinality the fold's justifying doc
-// comment (models.go:31-33) assumes stays cheap (see the distinct_200
-// sub-benchmark below, ccpulse-475.16).
+// comment (ModelAggregates, models.go) assumes stays cheap (see the
+// distinct_200 sub-benchmark below, ccpulse-475.16).
 func BenchmarkModelAggregates(b *testing.B) {
 	c, err := Open(context.Background(), filepath.Join(b.TempDir(), "state.db"))
 	if err != nil {
@@ -58,7 +58,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	}
 
 	// on_screen_32h mirrors the sibling's window exactly (pkg/cache/
-	// projects_bench_test.go:65) — same 32h span — so benchstat can pair the
+	// projects_bench_test.go) — same 32h span — so benchstat can pair the
 	// two: the fold is the only thing that should differ between them.
 	b.Run("on_screen_32h", func(b *testing.B) {
 		from := base
@@ -86,7 +86,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 // distinct raw model ids (none carrying a -YYYYMMDD release-date segment, so
 // models.Canonical returns each unchanged — 200 distinct canonical ids too)
 // and aggregates the full table. The doc comment on ModelAggregates
-// (models.go:31-33) justifies folding onto models.Canonical in Go rather than
+// (models.go) justifies folding onto models.Canonical in Go rather than
 // SQL on the premise that "distinct model ids number in the low tens"; the
 // sibling sub-benchmarks above only ever exercise the fold at n=7 (8 raw ids
 // collapsing to 7 canonical), so that premise was never actually under test.

@@ -272,7 +272,7 @@ func TestViewFitsWithScopedLimits(t *testing.T) {
 
 // TestViewFitsWithScopedLimits_ProjectsBox extends the scoped-limit sweep to
 // exercise breakdownTargetHeight's headerContentRows-derived overhead
-// (viewport.go:224) with the projects box visible and populated. The sweep
+// (viewport.go) with the projects box visible and populated. The sweep
 // above runs with breakdown default-none and no breakdownRows, so it never
 // touches that path — reintroducing the flat `m.h - 7` there alone (the
 // pre-#463 formula, still pinned with zero scoped limits by
@@ -299,7 +299,7 @@ func TestViewFitsWithScopedLimits_ProjectsBox(t *testing.T) {
 }
 
 // TestProjectsTargetHeight_WithScopedRows pins breakdownTargetHeight's avail
-// computation (viewport.go:224) once scoped-limit rows have grown
+// computation (viewport.go) once scoped-limit rows have grown
 // headerContentRows() above its 0-scoped baseline of 2. The coarse "does it
 // fit" check in TestViewFitsWithScopedLimits_ProjectsBox can't distinguish the
 // correct avail (m.h - 5 - headerContentRows()) from the flat pre-#463
