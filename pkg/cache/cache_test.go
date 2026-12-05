@@ -1914,8 +1914,7 @@ func TestCostBuckets_ContiguousRange(t *testing.T) {
 
 	tab, _ := pricing.Load()
 
-	// Same shape as TestIOTokenBuckets_ContiguousRange so a future Metric
-	// refactor (#93) can grep for the parallel structure.
+	// Same shape as TestIOTokenBuckets_ContiguousRange; both share subDayBuckets.
 	ts1 := time.Date(2026, 5, 9, 11, 50, 0, 0, time.UTC)
 	ts2 := time.Date(2026, 5, 9, 11, 55, 0, 0, time.UTC)
 	ts3 := time.Date(2026, 5, 9, 11, 57, 0, 0, time.UTC)

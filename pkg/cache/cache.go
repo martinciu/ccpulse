@@ -857,7 +857,8 @@ func (c *Cache) IntegrityOK(ctx context.Context) (bool, error) {
 // BucketAlign snaps t down to the nearest multiple of dur in unix
 // seconds and returns the result in UTC. It is the canonical helper for
 // computing bucket-boundary times shared between cache and TUI; the
-// cache also re-applies it defensively on IOTokenBuckets bounds.
+// cache also re-applies it defensively in subDayBuckets, the sub-day
+// path of IOTokenBuckets and CostBuckets.
 func BucketAlign(t time.Time, dur time.Duration) time.Time {
 	s := int64(dur.Seconds())
 	return time.Unix((t.Unix()/s)*s, 0).UTC()
