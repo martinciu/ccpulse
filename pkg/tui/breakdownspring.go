@@ -15,7 +15,6 @@ package tui
 
 import (
 	"math"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/harmonica"
@@ -97,9 +96,7 @@ func (m *Model) handleBreakdownSpringTick(gen int) tea.Cmd {
 			// mismatched height (same guard handleUnitKey uses).
 			m.renderBreakdownFrame()
 			nextGen := m.springGen // the NEW generation — beginBreakdownAnimation bumped it
-			return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-				return springTickMsg{gen: nextGen}
-			})
+			return springTickCmd(nextGen)
 		}
 
 		m.springActive = false
@@ -126,9 +123,7 @@ func (m *Model) handleBreakdownSpringTick(gen int) tea.Cmd {
 	if m.breakdownAnimH != prevH || m.viewport.Height != m.chartHeight() {
 		m.renderBreakdownFrame()
 	}
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(gen)
 }
 
 // beginBreakdownAnimation arms the box slide. A re-arm mid-slide reverses

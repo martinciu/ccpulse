@@ -977,3 +977,76 @@ func TestZoom_ScopedRowArrivesMidSqueeze_ViewportHeightTracks(t *testing.T) {
 		})
 	}
 }
+
+// TestBarZoomYLabel_CrossfadeEdges pins the bar-mode y-label cross-fade's
+// edges (#424): the midpoint frame is the raw body, a spring undershoot
+// renders exactly like the start frame and an overshoot exactly like the end
+// frame, and both fade phases draw a label. It also pins which side renders
+// what: the fade-out half draws the OUTGOING peak (snap.oPeak) gated by the
+// OLD zoom's in-bar-numbers flag, the fade-in half the INCOMING peak
+// (snap.nPeak) gated by the NEW zoom's flag, so swapping the peaks or the
+// gates between the two cases fails here. No t.Parallel(): withForcedColor
+// mutates the global renderer.
+func TestBarZoomYLabel_CrossfadeEdges(t *testing.T) {
+	withForcedColor(t)
+	snap := zoomAnimSnapshot{oZoom: ZoomLevel{BarWidth: 1}, oPeak: 1000, nPeak: 2000, unit: chartUnitTokens}
+	newZoom := ZoomLevel{BarWidth: 1} // no in-bar numbers on either side
+	const chartH = 12
+	lines := make([]string, chartH)
+	for i := range lines {
+		lines[i] = strings.Repeat(" ", 60)
+	}
+	raw := strings.Join(lines, "\n")
+	labelFor := func(snap zoomAnimSnapshot, newZoom ZoomLevel, r float64) string {
+		return barZoomYLabel(raw, snap, newZoom, chartH, r)
+	}
+	label := func(r float64) string { return labelFor(snap, newZoom, r) }
+
+	if got := label(0.5); got != raw {
+		t.Errorf("r=0.5: got %q, want the raw body (blank midpoint)", got)
+	}
+	if got, want := label(-0.1), label(0); got != want {
+		t.Errorf("r=-0.1: got %q, want the r=0 frame %q (undershoot renders as the start)", got, want)
+	}
+	if got, want := label(1.2), label(1); got != want {
+		t.Errorf("r=1.2: got %q, want the r=1 frame %q (overshoot renders as the end)", got, want)
+	}
+	for _, r := range []float64{0.25, 0.75} {
+		if label(r) == raw {
+			t.Errorf("r=%v: body unchanged, want a y-label drawn mid-fade", r)
+		}
+	}
+
+	// Each endpoint draws its own side's peak at full fade.
+	wantOut := overlayYLabel(raw, snap.oPeak, snap.unit, chartH, 1, false)
+	wantIn := overlayYLabel(raw, snap.nPeak, snap.unit, chartH, 1, false)
+	if got := label(0); got != wantOut {
+		t.Errorf("r=0: got %q, want the outgoing-peak label %q", got, wantOut)
+	}
+	if got := label(1); got != wantIn {
+		t.Errorf("r=1: got %q, want the incoming-peak label %q", got, wantIn)
+	}
+	if label(0) == label(1) {
+		t.Errorf("r=0 and r=1 rendered the same label; the two sides must draw different peaks")
+	}
+
+	// Each side's in-bar-numbers gate comes from its own zoom: an in-bar zoom
+	// on one side suppresses only that side's y-label.
+	inBar := ZoomLevel{BarWidth: barLabelMinWidth}
+
+	outGated := snap
+	outGated.oZoom = inBar
+	if got := labelFor(outGated, newZoom, 0.25); got != raw {
+		t.Errorf("old zoom in-bar, r=0.25: got %q, want the raw body (outgoing y-label suppressed)", got)
+	}
+	if got := labelFor(outGated, newZoom, 0.75); got == raw {
+		t.Errorf("old zoom in-bar, r=0.75: body unchanged, want the incoming y-label (new zoom has no in-bar numbers)")
+	}
+
+	if got := labelFor(snap, inBar, 0.75); got != raw {
+		t.Errorf("new zoom in-bar, r=0.75: got %q, want the raw body (incoming y-label suppressed)", got)
+	}
+	if got := labelFor(snap, inBar, 0.25); got == raw {
+		t.Errorf("new zoom in-bar, r=0.25: body unchanged, want the outgoing y-label (old zoom has no in-bar numbers)")
+	}
+}

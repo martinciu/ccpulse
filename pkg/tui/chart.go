@@ -637,7 +637,8 @@ func yLabelMidFloor(unit chartUnit) float64 {
 //
 //	inBarNumbers (wide zoom, 24h, #335): return body unchanged — overlayBarLabels
 //	  draws per-bucket numbers, so the max/mid axis labels are redundant chrome.
-//	peak <= 0 || chartH < 6 || body == "" || fade <= 0:
+//	peak <= 0 || no X-label row (chartLayout: chartH < minChartHForXLabels)
+//	  || body == "" || fade <= 0:
 //	  return body unchanged (top-of-function early return).
 //	niceCeilingFloat(peak) <= 0: defensive — return body unchanged.
 //	mid < yLabelMidFloor(unit): skip the mid splice (formatUnitValue
@@ -653,7 +654,8 @@ func overlayYLabel(body string, peak float64, unit chartUnit, chartH int, fade f
 	if inBarNumbers {
 		return body
 	}
-	if peak <= 0 || chartH < 6 || body == "" || fade <= 0 {
+	barsH, showXLabels := chartLayout(chartH)
+	if peak <= 0 || !showXLabels || body == "" || fade <= 0 {
 		return body
 	}
 	top := niceCeilingFloat(peak)
@@ -661,7 +663,6 @@ func overlayYLabel(body string, peak float64, unit chartUnit, chartH int, fade f
 		return body
 	}
 
-	barsH := chartH - 1
 	midRow := barsH / 2
 
 	lines := strings.Split(body, "\n")
@@ -1203,12 +1204,29 @@ func formatBarValue(v float64, unit chartUnit) string {
 	return compactSig3(n)
 }
 
+// minChartHForXLabels is the smallest chart height that reserves its
+// bottom row for the X-axis tick label row; shorter charts give every row
+// to the bars (#424).
+const minChartHForXLabels = 6
+
+// chartLayout splits a chart of chartH rows into the bar rows and the
+// optional X-axis label row: showXLabels is chartH >= minChartHForXLabels,
+// and barsH is chartH-1 when it is, else chartH. Every chart path (bar,
+// line, zoom-squeeze frames, y-label overlays) reads its layout from here
+// so the threshold lives in one place (#424).
+func chartLayout(chartH int) (barsH int, showXLabels bool) {
+	if chartH >= minChartHForXLabels {
+		return chartH - 1, true
+	}
+	return chartH, false
+}
+
 // buildChart renders the viewport content from a parallel
 // (values, starts) pair at the given zoom: bars in the top chartH-1
-// rows (or all chartH if chartH < 6), plus an X-axis tick label row
-// at the bottom. Bars are scaled to peak so the tallest bar fills
-// the canvas; barchart.WithNoAxis() reclaims the row ntcharts
-// otherwise reserves for its (empty) internal axis.
+// rows (or all chartH if chartH < minChartHForXLabels, see chartLayout),
+// plus an X-axis tick label row at the bottom. Bars are scaled to peak so
+// the tallest bar fills the canvas; barchart.WithNoAxis() reclaims the row
+// ntcharts otherwise reserves for its (empty) internal axis.
 //
 // values, starts, and the resulting bar count are 1:1 — values[i]
 // is plotted at column i, with starts[i] feeding the X-axis label.
@@ -1230,11 +1248,7 @@ func buildChart(values []float64, starts []time.Time, peak float64,
 		chartH = 1
 	}
 
-	barsH := chartH
-	showXLabels := chartH >= 6
-	if showXLabels {
-		barsH = chartH - 1
-	}
+	barsH, showXLabels := chartLayout(chartH)
 
 	// unit-keyed bar color — see colorChartTokens / colorChartCost in style.go.
 	// Bucket height is encoded by the bar's height; color encodes which axis
@@ -1315,10 +1329,23 @@ func synthLabelStarts(from, to time.Time, zoom ZoomLevel) []time.Time {
 	return starts
 }
 
-// crossfadeLabelRow returns the x-axis label row for one frame of the line-mode
-// zoom squeeze, cross-fading the outgoing cadence out over r ∈ [0, 0.5) and the
-// incoming cadence in over r ∈ (0.5, 1]. Sequential phases — only one row is
-// ever non-hidden, so the two rows' differing columns never collide.
+// crossfade splits a zoom-squeeze spring position r into the two sequential
+// label fades shared by the x-label row (crossfadeLabelRow) and the bar-mode
+// y-label (barZoomYLabel): fadeOut runs 1→0 over r ∈ [0, 0.5] and fadeIn 0→1
+// over r ∈ [0.5, 1]; both are 0 at r == 0.5 (the blank midpoint frame). Both
+// are clamped to [0, 1], so a spring overshoot (r < 0 or r > 1) reads as the
+// nearest endpoint — labelFadeStyle renders every fade >= 1 the same (#424).
+func crossfade(r float64) (fadeOut, fadeIn float64) {
+	fadeOut = min(max((0.5-r)/0.5, 0), 1)
+	fadeIn = min(max((r-0.5)/0.5, 0), 1)
+	return fadeOut, fadeIn
+}
+
+// crossfadeLabelRow returns the x-axis label row for one frame of the zoom
+// animation (the line-mode squeeze and the bar-mode skyline morph),
+// cross-fading the outgoing cadence out over r ∈ [0, 0.5) and the incoming
+// cadence in over r ∈ (0.5, 1]. Sequential phases — only one row is ever
+// non-hidden, so the two rows' differing columns never collide.
 //
 // BOTH rows are FROZEN for the whole transition — the labels fade in place
 // rather than sliding with the bars (#382 follow-up: the earlier version placed
@@ -1338,8 +1365,7 @@ func synthLabelStarts(from, to time.Time, zoom ZoomLevel) []time.Time {
 // in-between frames dissolve toward the terminal background (see labelFadeStyle).
 // At r == 0.5 both fades are 0 → a blank strip (the accepted near-blank frame).
 func crossfadeLabelRow(snap zoomAnimSnapshot, newZoom ZoomLevel, chartW int, r float64, order dateOrder) string {
-	fadeOut := min(max((0.5-r)/0.5, 0), 1)
-	fadeIn := min(max((r-0.5)/0.5, 0), 1)
+	fadeOut, fadeIn := crossfade(r)
 	switch {
 	case fadeOut > 0: // r < 0.5 — outgoing ghost, frozen at the OLD window/cadence
 		outRow := buildXLabelsRow(synthLabelStarts(snap.oFrom, snap.oTo, snap.oZoom), chartW, snap.oZoom, snap.now, order)
@@ -1400,11 +1426,7 @@ func buildLineChart(pts5h, pts7d []cache.UtilizationPoint,
 		chartH = 1
 	}
 
-	barsH := chartH
-	showXLabels := chartH >= 6
-	if showXLabels {
-		barsH = chartH - 1
-	}
+	barsH, showXLabels := chartLayout(chartH)
 
 	tslc := timeserieslinechart.New(chartW, barsH,
 		timeserieslinechart.WithYRange(0, 1.0),
@@ -1545,10 +1567,7 @@ func overlayYTicks(body string, chartH int, fade float64) string {
 	if chartH < 5 || body == "" || fade <= 0 {
 		return body
 	}
-	barsH := chartH
-	if chartH >= 6 {
-		barsH = chartH - 1
-	}
+	barsH, _ := chartLayout(chartH)
 
 	lines := strings.Split(body, "\n")
 	style := labelFadeStyle(fade)

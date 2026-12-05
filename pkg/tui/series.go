@@ -414,10 +414,7 @@ func (m *Model) renderWindow() {
 	// sliceStart is start or start-1, so sliceStart <= start < end; the end
 	// clamps above therefore keep [sliceStart:end] in bounds.
 	chartH := m.chartHeight()
-	barsH := chartH
-	if chartH >= 6 {
-		barsH = chartH - 1
-	}
+	barsH, _ := chartLayout(chartH)
 	canvasW := zoom.CanvasWidth(end - sliceStart)
 	vals := m.lastValues[sliceStart:end]
 	body := buildChart(vals, m.lastStarts[sliceStart:end],

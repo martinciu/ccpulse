@@ -1439,6 +1439,13 @@ func TestBreakdownSwap_ChainsSecondLeg(t *testing.T) {
 	if m.springGen == genBefore {
 		t.Error("springGen not bumped by leg 2's arm — leg 2's own ticks would be dropped by the generation guard")
 	}
+	// The chained Cmd must carry the NEW generation (read after leg 2's arm
+	// bumped springGen), not the handler's stale one — otherwise the guard
+	// drops every leg-2 tick and the swap freezes (#424). A plain spring
+	// tick (~17 ms, no goroutine), safe to invoke here.
+	if tm, ok := chained().(springTickMsg); !ok || tm.gen != m.springGen {
+		t.Errorf("leg 2's first tick = %#v, want springTickMsg{gen: %d} (the generation leg 2's arm bumped to)", tm, m.springGen)
+	}
 	if !m.springActive || m.springKind != springKindBreakdown {
 		t.Error("spring not active on breakdown kind after chaining")
 	}

@@ -57,8 +57,10 @@ type tickFadeMsg struct{}
 // tickFadeMsg ladder instead.
 type indexBannerClearMsg struct{}
 
-// springTickMsg drives the per-bar harmonica spring loop after a
-// 'u' unit-toggle. Scheduled by Update on the unit-key path and
+// springTickMsg drives the harmonica spring loop shared by every spring
+// animation: the 'u' unit toggle, the open intro and late-arrival quota
+// intro, the zoom morph and the projects/models breakdown-box slide. Scheduled
+// only through springTickCmd / springHoldCmd (springs.go) and
 // re-scheduled by the springTickMsg handler until all springs are
 // settled, after which idle TUI cost returns to zero (no further
 // Cmd is returned).
@@ -137,9 +139,10 @@ const (
 
 // springKind tags which animation is currently in flight so handleSpringTick
 // can dispatch the shared springTickMsg to the right machine. The unit toggle
-// (two-phase, per-bar) and the zoom squeeze (single-phase, single-scalar) are
-// mutually exclusive — refreshChart aborts any in-flight animation — so one
-// master springActive flag plus this tag is sufficient. See issue #373.
+// (two-phase, per-bar), the zoom squeeze (single-phase, single-scalar) and the
+// projects/models breakdown-box slide (single-phase, box height) are mutually
+// exclusive — refreshChart aborts any in-flight animation — so one master
+// springActive flag plus this tag is sufficient. See issue #373.
 type springKind int
 
 const (
@@ -297,13 +300,15 @@ type Model struct {
 	springTargetRatios []float64
 	springActive       bool
 	// springGen is bumped each time a new animation arms (beginUnitAnimation,
-	// beginIntroAnimation, QuotaMsg late-arrival arm). Every tea.Tick →
-	// springTickMsg{} schedule captures the current value, and the handler
-	// drops ticks whose gen doesn't match. This is what stops rapid 'u'
-	// presses from stacking the previous animation's still-pending tick on
-	// top of the new animation's tick and accelerating it (#218).
+	// beginIntroAnimation, QuotaMsg late-arrival arm, handleZoomKey,
+	// beginBreakdownAnimation). Every springTickMsg is scheduled through
+	// springTickCmd / springHoldCmd (springs.go), which capture the
+	// generation passed at schedule time, and the handler drops ticks whose
+	// gen doesn't match. This is what stops rapid 'u' presses from stacking
+	// the previous animation's still-pending tick on top of the new
+	// animation's tick and accelerating it (#218).
 	springGen int
-	// springKind tags the in-flight animation (none/unit/zoom) so
+	// springKind tags the in-flight animation (none/unit/zoom/breakdown) so
 	// handleSpringTick dispatches the shared springTickMsg correctly (#373).
 	springKind springKind
 	// Zoom-squeeze animation state (#373). Single critically-damped spring
@@ -313,10 +318,11 @@ type Model struct {
 	zoomSpringR   float64
 	zoomSpringVel float64
 	zoomSnap      zoomAnimSnapshot
-	// Projects-box slide (#416): single-phase spring on the box's OUTER
-	// height. breakdownAnimH is the animated height the breakdownHeight()
-	// lever returns mid-slide; breakdownSlideFrom/To are the endpoints of
-	// the in-flight slide (re-arm starts From at the current height).
+	// Breakdown-box slide, projects or models (#416): single-phase spring
+	// on the box's OUTER height. breakdownAnimH is the animated height the
+	// breakdownHeight() lever returns mid-slide; breakdownSlideFrom/To are
+	// the endpoints of the in-flight slide (re-arm starts From at the
+	// current height).
 	// Frames render through the STEADY pipelines (renderBreakdownFrame), so
 	// no snapshot state exists — endpoint frames equal the steady views by
 	// construction. Mutually exclusive with the unit/zoom springs via the
@@ -834,10 +840,7 @@ func (m *Model) handleUnitKey() tea.Cmd {
 	// frame of refreshChart's new-unit content before the
 	// first tick paints the falling old-unit chart.
 	m.renderSpringFrame()
-	gen := m.springGen
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(m.springGen)
 }
 
 // effectiveKind is the panel the model is heading toward: the queued swap
@@ -923,10 +926,7 @@ func (m *Model) handleBreakdownKey(want breakdownKind) tea.Cmd {
 	if !m.springActive {
 		return nil
 	}
-	gen := m.springGen
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(m.springGen)
 }
 
 // View implements tea.Model; it renders the full TUI frame — header quota bars, separator, and token histogram.
@@ -1045,25 +1045,27 @@ func (m Model) renderChartBody(rawBody string) string {
 }
 
 // barZoomYLabel cross-fades the bar-chart peak y-label across one 'z' zoom
-// morph: the outgoing peak (oPeak at the OLD zoom's in-bar-numbers gate) fades
-// out over r<0.5, blank at the midpoint, the incoming peak (nPeak at the NEW
-// zoom) fades in over r>0.5. The line-mode counterpart is overlayYTicks at full
-// fade; this is the bar-mode treatment, mirroring renderZoomFrame's x-label
-// cross-fade for the y-axis (#393). overlayYLabel is a no-op at fade<=0 (so the
-// midpoint frame is blank) and when the gated zoom shows in-bar numbers (24h),
-// so a side morphing to/from 24h suppresses its y-label exactly as steady state
-// does. Extracted from renderChartBody to keep that switch under the
+// morph, with the same crossfade(r) pair as the x-label row
+// (crossfadeLabelRow): the outgoing peak (oPeak at the OLD zoom's
+// in-bar-numbers gate) fades out while fadeOut > 0 (r < 0.5), the incoming
+// peak (nPeak at the NEW zoom) fades in while fadeIn > 0 (r > 0.5), and the
+// midpoint (both 0) is the raw body. crossfade clamps a spring overshoot to
+// the nearest endpoint frame (#424). The line-mode counterpart is
+// overlayYTicks at full fade; this is the bar-mode treatment, mirroring
+// renderZoomFrame's x-label cross-fade for the y-axis (#393). overlayYLabel
+// is a no-op when the gated zoom shows in-bar numbers (24h), so a side
+// morphing to/from 24h suppresses its y-label exactly as steady state does.
+// Extracted from renderChartBody to keep that switch under the
 // cyclomatic-complexity gate.
 func barZoomYLabel(rawBody string, snap zoomAnimSnapshot, newZoom ZoomLevel, chartH int, r float64) string {
+	fadeOut, fadeIn := crossfade(r)
 	switch {
-	case r < 0.5:
-		fade := (0.5 - r) / 0.5
-		return overlayYLabel(rawBody, snap.oPeak, snap.unit, chartH, fade, snap.oZoom.hasInBarNumbers())
-	case r > 0.5:
-		fade := (r - 0.5) / 0.5
-		return overlayYLabel(rawBody, snap.nPeak, snap.unit, chartH, fade, newZoom.hasInBarNumbers())
+	case fadeOut > 0:
+		return overlayYLabel(rawBody, snap.oPeak, snap.unit, chartH, fadeOut, snap.oZoom.hasInBarNumbers())
+	case fadeIn > 0:
+		return overlayYLabel(rawBody, snap.nPeak, snap.unit, chartH, fadeIn, newZoom.hasInBarNumbers())
 	default:
-		return rawBody // r == 0.5: blank midpoint (overlayYLabel fade<=0 is a no-op anyway)
+		return rawBody // r == 0.5: blank midpoint
 	}
 }
 

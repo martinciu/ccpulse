@@ -2220,3 +2220,87 @@ func TestCrossfadeLabelRow(t *testing.T) {
 		}
 	}
 }
+
+// TestChartLayout pins the x-label-row rule every chart path shares (#424):
+// below minChartHForXLabels the bars take every row and no x-label row is
+// drawn; from it up, the bottom row is the x-label row.
+func TestChartLayout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		chartH          int
+		wantBarsH       int
+		wantShowXLabels bool
+	}{
+		{"one row: bars only", 1, 1, false},
+		{"just below threshold: bars only", 5, 5, false},
+		{"at threshold: x-label row", 6, 5, true},
+		{"above threshold: x-label row", 7, 6, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			barsH, showXLabels := chartLayout(tt.chartH)
+			if barsH != tt.wantBarsH || showXLabels != tt.wantShowXLabels {
+				t.Errorf("chartLayout(%d) = (%d, %v), want (%d, %v)",
+					tt.chartH, barsH, showXLabels, tt.wantBarsH, tt.wantShowXLabels)
+			}
+		})
+	}
+}
+
+// TestOverlayYTicks_ChartHFloor characterizes overlayYTicks' own "draw ticks
+// at all" floor (#424): it stays chartH < 5, separate from chartLayout's
+// x-label threshold, so a 5-row chart (no x-label row) still gets ticks and
+// a 4-row chart gets none.
+func TestOverlayYTicks_ChartHFloor(t *testing.T) {
+	t.Parallel()
+	blankBody := func(rows int) string {
+		lines := make([]string, rows)
+		for i := range lines {
+			lines[i] = strings.Repeat(" ", 60)
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	if got := stripANSIForTest(overlayYTicks(blankBody(5), 5, 1.0)); !strings.Contains(got, "100%") {
+		t.Errorf("chartH=5: ticks not drawn, got %q (want a 100%% tick on a 5-row chart)", got)
+	}
+	body4 := blankBody(4)
+	if got := overlayYTicks(body4, 4, 1.0); got != body4 {
+		t.Errorf("chartH=4: body changed, got %q (want it unchanged below the < 5 floor)", got)
+	}
+}
+
+// TestCrossfade pins the shared zoom-label cross-fade pair (#424): the
+// outgoing side fades 1→0 over r ∈ [0, 0.5], the incoming side 0→1 over
+// r ∈ [0.5, 1], both clamped to [0, 1] so a spring overshoot (r < 0 or
+// r > 1) reads as the nearest endpoint, and the midpoint is blank on both.
+// Every value below is exact in float64, so == is safe.
+func TestCrossfade(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		r           float64
+		wantFadeOut float64
+		wantFadeIn  float64
+	}{
+		{"undershoot clamps to start", -0.2, 1, 0},
+		{"start: outgoing full", 0, 1, 0},
+		{"outgoing half", 0.25, 0.5, 0},
+		{"midpoint: both blank", 0.5, 0, 0},
+		{"incoming half", 0.75, 0, 0.5},
+		{"end: incoming full", 1, 0, 1},
+		{"overshoot clamps to end", 1.2, 0, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fadeOut, fadeIn := crossfade(tt.r)
+			if fadeOut != tt.wantFadeOut || fadeIn != tt.wantFadeIn {
+				t.Errorf("crossfade(%v) = (%v, %v), want (%v, %v)",
+					tt.r, fadeOut, fadeIn, tt.wantFadeOut, tt.wantFadeIn)
+			}
+		})
+	}
+}

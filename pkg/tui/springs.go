@@ -22,8 +22,9 @@ const (
 	springGrowing               // Phase 2: bars grow from zero to target (Spring with Vi, ease-out)
 )
 
-// handleSpringTick dispatches one unit-toggle / intro animation tick to the
-// active phase, dropping stale or superseded-generation ticks (#218).
+// handleSpringTick dispatches one unit-toggle / intro, zoom or breakdown
+// animation tick to the active machine (the unit/intro ticks further to the
+// active phase), dropping stale or superseded-generation ticks (#218).
 func (m *Model) handleSpringTick(msg springTickMsg) tea.Cmd {
 	if !m.springActive || msg.gen != m.springGen {
 		// springActive=false → no animation in flight at all.
@@ -74,14 +75,10 @@ func (m *Model) advanceSpringShrinking(gen int) tea.Cmd {
 		}
 		m.springPhase = springHolding
 		m.renderSpringFrame()
-		return tea.Tick(phaseHoldDuration, func(time.Time) tea.Msg {
-			return springTickMsg{gen: gen}
-		})
+		return springHoldCmd(gen)
 	}
 	m.renderSpringFrame()
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(gen)
 }
 
 // advanceSpringHolding seeds Phase 2 targets/velocities on the hold tick and
@@ -103,9 +100,7 @@ func (m *Model) advanceSpringHolding(gen int) tea.Cmd {
 	m.quotaVel7d = phase2InitialVelocityV0 * m.quotaTarget7d
 	m.springPhase = springGrowing
 	m.renderSpringFrame()
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(gen)
 }
 
 // advanceSpringGrowing runs one Phase-2 (Spring grow) tick across bucket and
@@ -151,9 +146,7 @@ func (m *Model) advanceSpringGrowing(gen int) tea.Cmd {
 		return nil
 	}
 	m.renderSpringFrame()
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(gen)
 }
 
 // kickLateArrivalQuotaIntro starts a quota-only slide-in when the Anthropic
@@ -199,10 +192,7 @@ func (m *Model) kickLateArrivalQuotaIntro() tea.Cmd {
 	// (this late-arrival quota intro reuses the two-phase grow machinery) (#373).
 	m.springKind = springKindUnit
 	m.springGen++
-	gen := m.springGen
-	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springTickCmd(m.springGen)
 }
 
 // quotaIntroRatio returns the fill ratio a quota bar should render
@@ -279,6 +269,28 @@ const (
 	// read the unit change, short enough to feel snappy (#163).
 	phaseHoldDuration = 150 * time.Millisecond
 )
+
+// springTickCmd schedules the next spring frame at springFPS cadence; the
+// tick carries gen so handleSpringTick drops it if a newer animation armed
+// in between. gen is a by-value parameter, so it is captured at schedule
+// time — call sites never hand-write the closure. Schedule-time capture is
+// what keeps the #218 generation guard working: a tick whose gen were read
+// at fire time (or left out) would pass handleSpringTick's gen check and
+// re-open #218's stacked tick loops (#424).
+func springTickCmd(gen int) tea.Cmd {
+	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
+		return springTickMsg{gen: gen}
+	})
+}
+
+// springHoldCmd is springTickCmd at phaseHoldDuration: the one-shot tick
+// that ends the all-zero hold between Phase 1 and Phase 2 (#163, #188).
+// Same by-value generation capture (#218, #424).
+func springHoldCmd(gen int) tea.Cmd {
+	return tea.Tick(phaseHoldDuration, func(time.Time) tea.Msg {
+		return springTickMsg{gen: gen}
+	})
+}
 
 // beginUnitAnimation primes the two-phase unit-toggle animation. It
 // snapshots the OLD state (oldPeak, oldUnitIdx, oldValues from
@@ -507,7 +519,7 @@ func (m *Model) beginIntroAnimation() {
 // maybeArmIntro fires the open-path slide-in when introPending is true
 // and the most recent refreshChart produced non-empty data. Called
 // from WindowSizeMsg and RefreshMsg handlers right after refreshChart.
-// Returns tea.Tick(phaseHoldDuration, ...) when the intro arms, nil
+// Returns springHoldCmd(m.springGen) when the intro arms, nil
 // otherwise.
 //
 // Always clears introPending on the first non-empty refresh, whether
@@ -541,10 +553,7 @@ func (m *Model) maybeArmIntro() tea.Cmd {
 	if !m.springActive {
 		return nil
 	}
-	gen := m.springGen
-	return tea.Tick(phaseHoldDuration, func(time.Time) tea.Msg {
-		return springTickMsg{gen: gen}
-	})
+	return springHoldCmd(m.springGen)
 }
 
 // renderSpringFrame rebuilds the viewport content from the visible
