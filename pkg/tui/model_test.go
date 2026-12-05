@@ -4150,7 +4150,7 @@ func TestIntro_OneShot_NoReArmOnSecondWindowSize(t *testing.T) {
 }
 
 func TestIntro_RefreshMsgBeforeWindowSizeMsg(t *testing.T) {
-	// Production startup ordering: cmd/ccpulse/main.go:329 fires
+	// Production startup ordering: runTUI in cmd/ccpulse/tui.go fires
 	// p.Send(tui.RefreshMsg{}) in a goroutine, which often arrives
 	// BEFORE bubbletea's initial WindowSizeMsg. Confirmed via
 	// runtime trace. If maybeArmIntro armed at m.w=0, the subsequent
@@ -4194,7 +4194,7 @@ func TestIntro_RefreshMsgBeforeWindowSizeMsg(t *testing.T) {
 
 func TestIntro_SurvivesInitialRefreshMsgRace(t *testing.T) {
 	// Real-world startup race: WindowSizeMsg arms the intro, then the
-	// initial RefreshMsg from main.go (cmd/ccpulse/main.go:329) fires
+	// initial RefreshMsg from runTUI (cmd/ccpulse/tui.go) fires
 	// before the first spring tick. refreshChart()'s spring-abort
 	// logic (model.go:1079) would kill the intro if not guarded.
 	//
@@ -4236,9 +4236,9 @@ func TestIntro_SurvivesInitialRefreshMsgRace(t *testing.T) {
 }
 
 func TestIntro_RealisticStartupSequence(t *testing.T) {
-	// Mimic exactly what cmd/ccpulse/main.go does at startup:
+	// Mimic exactly what runTUI (cmd/ccpulse/tui.go) does at startup:
 	//   1. WindowSizeMsg (bubbletea-injected)
-	//   2. RefreshMsg from line 329 (initial refresh)
+	//   2. RefreshMsg from runTUI's initial-refresh goroutine
 	//   3. Possibly more RefreshMsg from watcher
 	//   4. IndexProgressMsg Active:true then Active:false from backfill
 	//   5. RefreshMsg from backfill completion

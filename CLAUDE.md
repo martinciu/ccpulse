@@ -41,7 +41,7 @@ These env vars override `config.toml` at runtime — useful for testing against 
 
 ### Data flow
 
-1. `cmd/ccpulse/main.go` (`runTUI`) wires all packages together:
+1. `cmd/ccpulse/tui.go` (`runTUI`) wires all packages together:
    - Opens `cache.Cache` (SQLite at `~/.cache/ccpulse/state.db`); runs `integrity_check` and auto-rebuilds on corruption.
    - Starts `watcher.Watcher` goroutine watching `~/.claude/projects/` for `.jsonl` WRITE/CREATE events (debounced 100 ms).
    - On each event: `parse.ParseFromOffsetWithErrors` tails the file from the last byte offset → `cache.InsertMessages` (writes `cwd` and `git_branch` captured per-message from the JSONL envelope) → sends `tui.RefreshMsg` to the Bubble Tea program.

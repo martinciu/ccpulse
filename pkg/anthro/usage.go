@@ -503,7 +503,7 @@ func parseRetryAfter(header string, now time.Time) time.Duration {
 // (anthro.fetchAPI, anthro.fetchAPI non-2xx, anthro.fetchAPI transport error,
 // anthro.fetchAPI decode) are distinct because each variant carries a
 // different attribute shape (status+body_snippet vs err vs status+body+err).
-// Compare with runQuotaPoller in cmd/ccpulse/main.go, which uses one
+// Compare with runQuotaPoller in cmd/ccpulse/quotapoller.go, which uses one
 // message ("ccpulse.quotaPoller") plus an "outcome" attribute because its
 // branches share the same attribute shape. Rule of thumb: one msg per
 // distinct attribute shape; vary outcome by attribute value when shapes match.

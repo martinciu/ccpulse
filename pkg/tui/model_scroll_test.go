@@ -254,7 +254,7 @@ func TestZoomLevels_ScrollStep(t *testing.T) {
 // local noon of each successive day back) so the newest seeded message lands
 // in the same local-day bucket the model's window edge produces in ANY host
 // timezone (#349). Sub-day zooms keep the UTC-truncated path — cache.BucketAlign
-// is UTC-aligned (cache.go:578), so seed and window agree without timezone
+// is UTC-aligned (buckets.go), so seed and window agree without timezone
 // branching. The captured clock is also injected into Model.now (the seam at
 // model.go:140) so refreshChart's window edge agrees with the seed across any
 // local-midnight straddle.

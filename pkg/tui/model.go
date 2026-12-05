@@ -375,11 +375,11 @@ type Model struct {
 	// springIntro is true while the open-path intro animation is in flight
 	// (springHolding → springGrowing seeded by beginIntroAnimation). Used
 	// to suppress RefreshMsg's refreshChart so the initial-refresh race
-	// from main.go's startup-time p.Send(RefreshMsg{}) doesn't hard-cut
-	// the intro via refreshChart's spring-abort logic. Cleared on settle
-	// in the springGrowing handler and in refreshChart's defensive abort
-	// block. WindowSizeMsg still hard-cuts (terminal resize is an
-	// explicit user action). See #188.
+	// from runTUI's (cmd/ccpulse/tui.go) startup-time p.Send(RefreshMsg{})
+	// doesn't hard-cut the intro via refreshChart's spring-abort logic.
+	// Cleared on settle in the springGrowing handler and in refreshChart's
+	// defensive abort block. WindowSizeMsg still hard-cuts (terminal resize
+	// is an explicit user action). See #188.
 	springIntro bool
 
 	// Per-bar scalar springs for the open-path quota-bar slide-in (#192).
@@ -628,7 +628,7 @@ func (m *Model) handleRefresh() tea.Cmd {
 	start := time.Now()
 	m.recomputeWindow()
 	// Suppress refreshChart while the intro is in flight so the
-	// startup-time RefreshMsg race (cmd/ccpulse/main.go:329 +
+	// startup-time RefreshMsg race (runTUI in cmd/ccpulse/tui.go +
 	// watcher events) doesn't hard-cut the intro via refreshChart's
 	// spring-abort block. The intro's terminal springGrowing tick
 	// fires its own refreshChart after settle (~600 ms), so any

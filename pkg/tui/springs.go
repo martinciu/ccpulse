@@ -537,7 +537,7 @@ func (m *Model) maybeArmIntro() tea.Cmd {
 		return nil
 	}
 	// Wait for the first WindowSizeMsg before arming: in production the
-	// startup-time p.Send(RefreshMsg{}) from cmd/ccpulse/main.go:329 can
+	// startup-time p.Send(RefreshMsg{}) from runTUI (cmd/ccpulse/tui.go) can
 	// race ahead of bubbletea's initial WindowSizeMsg. Arming with m.w=0
 	// produces a zero-size spring frame that the subsequent WindowSizeMsg
 	// would tear down via refreshChart's spring-abort block. Defer the

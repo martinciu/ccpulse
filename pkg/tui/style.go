@@ -108,7 +108,7 @@ func SetLabelFadeBackground(hex string) {
 }
 
 // labelFadeStyle maps fade ∈ [0, 1] to the label foreground for one animation
-// frame. Used by the zoom label cross-fade (chart.go) and the two-phase
+// frame. Used by the zoom label cross-fade (labels.go) and the two-phase
 // unit-toggle Y-label animation (issue #136).
 //
 //   - fade <= 0 → hidden sentinel (no Foreground). Callers gate render on
