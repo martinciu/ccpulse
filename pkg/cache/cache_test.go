@@ -2145,6 +2145,18 @@ func TestCostBuckets_PricingUnknownContributesZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(buckets) != 12 {
+		t.Fatalf("len(buckets) = %d, want 12 (11:00-12:00 at 5m)", len(buckets))
+	}
+	// The unpriced row must still land in the window, or Cost == 0 proves
+	// nothing: its 1500 io tokens sit in the 11:50 bucket.
+	tokens, err := c.IOTokenBuckets(t.Context(), 5*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 12 || tokens[10].Tokens != 1500 {
+		t.Fatalf("IOTokenBuckets: want 12 buckets with 1500 tokens in bucket[10] (11:50), got %#v", tokens)
+	}
 	for i, b := range buckets {
 		if b.Cost != 0 {
 			t.Errorf("bucket[%d].Cost = %v, want 0 (unpriced model)", i, b.Cost)
