@@ -2271,3 +2271,36 @@ func TestOverlayYTicks_ChartHFloor(t *testing.T) {
 		t.Errorf("chartH=4: body changed, got %q (want it unchanged below the < 5 floor)", got)
 	}
 }
+
+// TestCrossfade pins the shared zoom-label cross-fade pair (#424): the
+// outgoing side fades 1→0 over r ∈ [0, 0.5], the incoming side 0→1 over
+// r ∈ [0.5, 1], both clamped to [0, 1] so a spring overshoot (r < 0 or
+// r > 1) reads as the nearest endpoint, and the midpoint is blank on both.
+// Every value below is exact in float64, so == is safe.
+func TestCrossfade(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		r           float64
+		wantFadeOut float64
+		wantFadeIn  float64
+	}{
+		{"undershoot clamps to start", -0.2, 1, 0},
+		{"start: outgoing full", 0, 1, 0},
+		{"outgoing half", 0.25, 0.5, 0},
+		{"midpoint: both blank", 0.5, 0, 0},
+		{"incoming half", 0.75, 0, 0.5},
+		{"end: incoming full", 1, 0, 1},
+		{"overshoot clamps to end", 1.2, 0, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fadeOut, fadeIn := crossfade(tt.r)
+			if fadeOut != tt.wantFadeOut || fadeIn != tt.wantFadeIn {
+				t.Errorf("crossfade(%v) = (%v, %v), want (%v, %v)",
+					tt.r, fadeOut, fadeIn, tt.wantFadeOut, tt.wantFadeIn)
+			}
+		})
+	}
+}

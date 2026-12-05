@@ -1329,6 +1329,18 @@ func synthLabelStarts(from, to time.Time, zoom ZoomLevel) []time.Time {
 	return starts
 }
 
+// crossfade splits a zoom-squeeze spring position r into the two sequential
+// label fades shared by the x-label row (crossfadeLabelRow) and the bar-mode
+// y-label (barZoomYLabel): fadeOut runs 1→0 over r ∈ [0, 0.5] and fadeIn 0→1
+// over r ∈ [0.5, 1]; both are 0 at r == 0.5 (the blank midpoint frame). Both
+// are clamped to [0, 1], so a spring overshoot (r < 0 or r > 1) reads as the
+// nearest endpoint — labelFadeStyle renders every fade >= 1 the same (#424).
+func crossfade(r float64) (fadeOut, fadeIn float64) {
+	fadeOut = min(max((0.5-r)/0.5, 0), 1)
+	fadeIn = min(max((r-0.5)/0.5, 0), 1)
+	return fadeOut, fadeIn
+}
+
 // crossfadeLabelRow returns the x-axis label row for one frame of the line-mode
 // zoom squeeze, cross-fading the outgoing cadence out over r ∈ [0, 0.5) and the
 // incoming cadence in over r ∈ (0.5, 1]. Sequential phases — only one row is
@@ -1352,8 +1364,7 @@ func synthLabelStarts(from, to time.Time, zoom ZoomLevel) []time.Time {
 // in-between frames dissolve toward the terminal background (see labelFadeStyle).
 // At r == 0.5 both fades are 0 → a blank strip (the accepted near-blank frame).
 func crossfadeLabelRow(snap zoomAnimSnapshot, newZoom ZoomLevel, chartW int, r float64, order dateOrder) string {
-	fadeOut := min(max((0.5-r)/0.5, 0), 1)
-	fadeIn := min(max((r-0.5)/0.5, 0), 1)
+	fadeOut, fadeIn := crossfade(r)
 	switch {
 	case fadeOut > 0: // r < 0.5 — outgoing ghost, frozen at the OLD window/cadence
 		outRow := buildXLabelsRow(synthLabelStarts(snap.oFrom, snap.oTo, snap.oZoom), chartW, snap.oZoom, snap.now, order)

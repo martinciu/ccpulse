@@ -1040,25 +1040,27 @@ func (m Model) renderChartBody(rawBody string) string {
 }
 
 // barZoomYLabel cross-fades the bar-chart peak y-label across one 'z' zoom
-// morph: the outgoing peak (oPeak at the OLD zoom's in-bar-numbers gate) fades
-// out over r<0.5, blank at the midpoint, the incoming peak (nPeak at the NEW
-// zoom) fades in over r>0.5. The line-mode counterpart is overlayYTicks at full
-// fade; this is the bar-mode treatment, mirroring renderZoomFrame's x-label
-// cross-fade for the y-axis (#393). overlayYLabel is a no-op at fade<=0 (so the
-// midpoint frame is blank) and when the gated zoom shows in-bar numbers (24h),
-// so a side morphing to/from 24h suppresses its y-label exactly as steady state
-// does. Extracted from renderChartBody to keep that switch under the
+// morph, with the same crossfade(r) pair as the x-label row
+// (crossfadeLabelRow): the outgoing peak (oPeak at the OLD zoom's
+// in-bar-numbers gate) fades out while fadeOut > 0 (r < 0.5), the incoming
+// peak (nPeak at the NEW zoom) fades in while fadeIn > 0 (r > 0.5), and the
+// midpoint (both 0) is the raw body. crossfade clamps a spring overshoot to
+// the nearest endpoint frame (#424). The line-mode counterpart is
+// overlayYTicks at full fade; this is the bar-mode treatment, mirroring
+// renderZoomFrame's x-label cross-fade for the y-axis (#393). overlayYLabel
+// is a no-op when the gated zoom shows in-bar numbers (24h), so a side
+// morphing to/from 24h suppresses its y-label exactly as steady state does.
+// Extracted from renderChartBody to keep that switch under the
 // cyclomatic-complexity gate.
 func barZoomYLabel(rawBody string, snap zoomAnimSnapshot, newZoom ZoomLevel, chartH int, r float64) string {
+	fadeOut, fadeIn := crossfade(r)
 	switch {
-	case r < 0.5:
-		fade := (0.5 - r) / 0.5
-		return overlayYLabel(rawBody, snap.oPeak, snap.unit, chartH, fade, snap.oZoom.hasInBarNumbers())
-	case r > 0.5:
-		fade := (r - 0.5) / 0.5
-		return overlayYLabel(rawBody, snap.nPeak, snap.unit, chartH, fade, newZoom.hasInBarNumbers())
+	case fadeOut > 0:
+		return overlayYLabel(rawBody, snap.oPeak, snap.unit, chartH, fadeOut, snap.oZoom.hasInBarNumbers())
+	case fadeIn > 0:
+		return overlayYLabel(rawBody, snap.nPeak, snap.unit, chartH, fadeIn, newZoom.hasInBarNumbers())
 	default:
-		return rawBody // r == 0.5: blank midpoint (overlayYLabel fade<=0 is a no-op anyway)
+		return rawBody // r == 0.5: blank midpoint
 	}
 }
 

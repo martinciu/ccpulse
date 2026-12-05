@@ -977,3 +977,36 @@ func TestZoom_ScopedRowArrivesMidSqueeze_ViewportHeightTracks(t *testing.T) {
 		})
 	}
 }
+
+// TestBarZoomYLabel_CrossfadeEdges pins the bar-mode y-label cross-fade's
+// edges (#424): the midpoint frame is the raw body, a spring undershoot
+// renders exactly like the start frame and an overshoot exactly like the end
+// frame, and both fade phases draw a label. No t.Parallel(): withForcedColor
+// mutates the global renderer.
+func TestBarZoomYLabel_CrossfadeEdges(t *testing.T) {
+	withForcedColor(t)
+	snap := zoomAnimSnapshot{oZoom: ZoomLevel{BarWidth: 1}, oPeak: 1000, nPeak: 2000, unit: chartUnitTokens}
+	newZoom := ZoomLevel{BarWidth: 1} // no in-bar numbers on either side
+	const chartH = 12
+	lines := make([]string, chartH)
+	for i := range lines {
+		lines[i] = strings.Repeat(" ", 60)
+	}
+	raw := strings.Join(lines, "\n")
+	label := func(r float64) string { return barZoomYLabel(raw, snap, newZoom, chartH, r) }
+
+	if got := label(0.5); got != raw {
+		t.Errorf("r=0.5: got %q, want the raw body (blank midpoint)", got)
+	}
+	if got, want := label(-0.1), label(0); got != want {
+		t.Errorf("r=-0.1: got %q, want the r=0 frame %q (undershoot renders as the start)", got, want)
+	}
+	if got, want := label(1.2), label(1); got != want {
+		t.Errorf("r=1.2: got %q, want the r=1 frame %q (overshoot renders as the end)", got, want)
+	}
+	for _, r := range []float64{0.25, 0.75} {
+		if label(r) == raw {
+			t.Errorf("r=%v: body unchanged, want a y-label drawn mid-fade", r)
+		}
+	}
+}
