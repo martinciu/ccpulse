@@ -857,7 +857,8 @@ func (c *Cache) IntegrityOK(ctx context.Context) (bool, error) {
 // BucketAlign snaps t down to the nearest multiple of dur in unix
 // seconds and returns the result in UTC. It is the canonical helper for
 // computing bucket-boundary times shared between cache and TUI; the
-// cache also re-applies it defensively on IOTokenBuckets bounds.
+// cache also re-applies it defensively in subDayBuckets, the sub-day
+// path of IOTokenBuckets and CostBuckets.
 func BucketAlign(t time.Time, dur time.Duration) time.Time {
 	s := int64(dur.Seconds())
 	return time.Unix((t.Unix()/s)*s, 0).UTC()
@@ -924,6 +925,32 @@ func (c *Cache) IOTokenBuckets(ctx context.Context, dur time.Duration, from, to 
 	if dur == 24*time.Hour {
 		return c.ioTokenBucketsDaily(ctx, from, to)
 	}
+	return subDayBuckets(ctx, c, "io",
+		"SUM(input_tokens + output_tokens)", dur, from, to,
+		func(s time.Time, v int64) TokenBucket {
+			return TokenBucket{BucketStart: s, Tokens: v}
+		})
+}
+
+// subDayBuckets aggregates messages into one bucket per `dur` interval
+// covering [from, to). Both bounds are snapped down to bucket boundaries
+// with BucketAlign first; an empty or inverted range after snapping returns
+// nil, nil. aggExpr is a trusted compile-time SQL fragment — the bare
+// SUM(...) expression — and is NEVER user input (the two call sites pass
+// string literals), so the fmt.Sprintf into the query is safe. The helper
+// wraps it in COALESCE(..., 0); that guard is defensive only, since every
+// summed column is NOT NULL in schema.sql. build constructs a typed bucket
+// from a bucket's start and the aggregated value.
+//
+// Empty intervals are zero-filled, so the output is oldest-first with
+// len = to.Sub(from) / dur. BucketStart values are in UTC (from
+// BucketAlign); the 24h zoom goes through dailyBuckets instead.
+func subDayBuckets[V int64 | float64, T any](
+	ctx context.Context,
+	c *Cache, unit, aggExpr string,
+	dur time.Duration, from, to time.Time,
+	build func(start time.Time, v V) T,
+) ([]T, error) {
 	start := time.Now()
 	from = BucketAlign(from, dur)
 	to = BucketAlign(to, dur)
@@ -933,44 +960,45 @@ func (c *Cache) IOTokenBuckets(ctx context.Context, dur time.Duration, from, to 
 	bucketSecs := int64(dur.Seconds())
 	fromStr := from.UTC().Format(tsFormat)
 	toStr := to.UTC().Format(tsFormat)
-	rows, err := c.db.QueryContext(ctx, `
+	//nolint:gosec // G201: aggExpr is a controlled enum from internal call sites, not user input
+	query := fmt.Sprintf(`
 SELECT
-  CAST(CAST(strftime('%s', ts) AS INTEGER) / ? AS INTEGER) * ? AS bucket_epoch,
-  COALESCE(SUM(input_tokens + output_tokens), 0)
+  CAST(CAST(strftime('%%s', ts) AS INTEGER) / ? AS INTEGER) * ? AS bucket_epoch,
+  COALESCE(%s, 0)
 FROM messages
 WHERE ts >= ? AND ts < ?
 GROUP BY bucket_epoch
 ORDER BY bucket_epoch ASC
-`, bucketSecs, bucketSecs, fromStr, toStr)
+`, aggExpr)
+	rows, err := c.db.QueryContext(ctx, query, bucketSecs, bucketSecs, fromStr, toStr)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	totals := make(map[int64]int64)
+	totals := make(map[int64]V)
 	for rows.Next() {
-		var epoch, tokens int64
-		if err := rows.Scan(&epoch, &tokens); err != nil {
+		var epoch int64
+		var v V
+		if err := rows.Scan(&epoch, &v); err != nil {
 			return nil, err
 		}
-		totals[epoch] = tokens
+		totals[epoch] = v
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
 	n := int(to.Sub(from) / dur)
-	out := make([]TokenBucket, n)
+	out := make([]T, n)
 	for i := range n {
 		bs := from.Add(time.Duration(i) * dur)
-		out[i] = TokenBucket{
-			BucketStart: bs,
-			Tokens:      totals[bs.Unix()],
-		}
+		out[i] = build(bs, totals[bs.Unix()])
 	}
-	slog.Debug("cache.IOTokenBuckets",
-		"dur_ms", time.Since(start).Milliseconds(),
+	slog.Debug("cache.subDayBuckets",
+		"unit", unit,
 		"zoom", zoomLabel(dur),
+		"dur_ms", time.Since(start).Milliseconds(),
 		"buckets", n,
 		"rows_aggregated", len(totals))
 	return out, nil
@@ -978,10 +1006,11 @@ ORDER BY bucket_epoch ASC
 
 // dailyBuckets aggregates messages into one bucket per local-tz calendar
 // day in [from, to). aggExpr is a trusted compile-time SQL fragment — the
-// SUM(...) expression — and is NEVER user input (the two call sites pass
-// string literals), so the fmt.Sprintf into the query is safe. build
-// constructs a typed bucket from a day's first instant and the aggregated
-// value.
+// bare SUM(...) expression — and is NEVER user input (the two call sites
+// pass string literals), so the fmt.Sprintf into the query is safe. The
+// helper wraps it in COALESCE(..., 0); that guard is defensive only, since
+// every summed column is NOT NULL in schema.sql. build constructs a typed
+// bucket from a day's first instant and the aggregated value.
 //
 // The range is the civil days [civil(from), civil(to)), each read from the
 // raw argument in time.Local: the day containing `to` is excluded.
@@ -1020,7 +1049,7 @@ func dailyBuckets[V int64 | float64, T any](
 	query := fmt.Sprintf(`
 SELECT
   local_day(ts) AS day,
-  %s
+  COALESCE(%s, 0)
 FROM messages
 WHERE ts >= ? AND ts < ?
 GROUP BY day
@@ -1062,12 +1091,12 @@ ORDER BY day ASC
 }
 
 // ioTokenBucketsDaily returns one TokenBucket per local-tz calendar day in
-// [from, to), aggregating SUM(input_tokens + output_tokens). The COALESCE is
-// defensive only (both columns are NOT NULL). See dailyBuckets for the
-// local-tz / DST / iteration rationale.
+// [from, to), aggregating SUM(input_tokens + output_tokens). dailyBuckets
+// owns the defensive COALESCE. See dailyBuckets for the local-tz / DST /
+// iteration rationale.
 func (c *Cache) ioTokenBucketsDaily(ctx context.Context, from, to time.Time) ([]TokenBucket, error) {
 	return dailyBuckets(ctx, c, "io",
-		"COALESCE(SUM(input_tokens + output_tokens), 0)", from, to,
+		"SUM(input_tokens + output_tokens)", from, to,
 		func(d time.Time, v int64) TokenBucket {
 			return TokenBucket{BucketStart: d, Tokens: v}
 		})
@@ -1085,66 +1114,19 @@ type CostBucket struct {
 }
 
 // CostBuckets returns one CostBucket per `dur` interval covering
-// [from, to). Mirrors IOTokenBuckets exactly except the aggregator is
-// SUM(cost_usd_estimate). Messages with pricing_unknown=1 contribute 0
-// to their bucket because cost_usd_estimate was stored as 0 at ingest;
-// no extra WHERE clause is needed.
+// [from, to). It shares subDayBuckets / dailyBuckets with IOTokenBuckets
+// and aggregates SUM(cost_usd_estimate). Messages with pricing_unknown=1
+// contribute 0 to their bucket because cost_usd_estimate was stored as 0
+// at ingest; no extra WHERE clause is needed.
 func (c *Cache) CostBuckets(ctx context.Context, dur time.Duration, from, to time.Time) ([]CostBucket, error) {
 	if dur == 24*time.Hour {
 		return c.costBucketsDaily(ctx, from, to)
 	}
-	start := time.Now()
-	from = BucketAlign(from, dur)
-	to = BucketAlign(to, dur)
-	if !to.After(from) {
-		return nil, nil
-	}
-	bucketSecs := int64(dur.Seconds())
-	fromStr := from.UTC().Format(tsFormat)
-	toStr := to.UTC().Format(tsFormat)
-	rows, err := c.db.QueryContext(ctx, `
-SELECT
-  CAST(CAST(strftime('%s', ts) AS INTEGER) / ? AS INTEGER) * ? AS bucket_epoch,
-  SUM(cost_usd_estimate)
-FROM messages
-WHERE ts >= ? AND ts < ?
-GROUP BY bucket_epoch
-ORDER BY bucket_epoch ASC
-`, bucketSecs, bucketSecs, fromStr, toStr)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	totals := make(map[int64]float64)
-	for rows.Next() {
-		var epoch int64
-		var cost float64
-		if err := rows.Scan(&epoch, &cost); err != nil {
-			return nil, err
-		}
-		totals[epoch] = cost
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	n := int(to.Sub(from) / dur)
-	out := make([]CostBucket, n)
-	for i := range n {
-		bs := from.Add(time.Duration(i) * dur)
-		out[i] = CostBucket{
-			BucketStart: bs,
-			Cost:        totals[bs.Unix()],
-		}
-	}
-	slog.Debug("cache.CostBuckets",
-		"dur_ms", time.Since(start).Milliseconds(),
-		"zoom", zoomLabel(dur),
-		"unit", "cost",
-		"buckets", n,
-		"rows_aggregated", len(totals))
-	return out, nil
+	return subDayBuckets(ctx, c, "cost",
+		"SUM(cost_usd_estimate)", dur, from, to,
+		func(s time.Time, v float64) CostBucket {
+			return CostBucket{BucketStart: s, Cost: v}
+		})
 }
 
 // costBucketsDaily returns one CostBucket per local-tz calendar day in

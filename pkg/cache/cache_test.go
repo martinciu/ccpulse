@@ -1914,8 +1914,7 @@ func TestCostBuckets_ContiguousRange(t *testing.T) {
 
 	tab, _ := pricing.Load()
 
-	// Same shape as TestIOTokenBuckets_ContiguousRange so a future Metric
-	// refactor (#93) can grep for the parallel structure.
+	// Same shape as TestIOTokenBuckets_ContiguousRange; both share subDayBuckets.
 	ts1 := time.Date(2026, 5, 9, 11, 50, 0, 0, time.UTC)
 	ts2 := time.Date(2026, 5, 9, 11, 55, 0, 0, time.UTC)
 	ts3 := time.Date(2026, 5, 9, 11, 57, 0, 0, time.UTC)
@@ -2018,6 +2017,104 @@ func TestCostBuckets_AllEmpty(t *testing.T) {
 	}
 }
 
+// TestSubDayBuckets_EmptyOrInvertedRange pins the sub-day early return: when
+// [from, to) is empty or inverted after BucketAlign snaps both bounds, both
+// public sub-day methods return nil, nil rather than a zero-length slice or
+// an error.
+func TestSubDayBuckets_EmptyOrInvertedRange(t *testing.T) {
+	c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	dur := 15 * time.Minute
+	at := time.Date(2026, 5, 9, 10, 7, 0, 0, time.UTC)
+	cases := []struct {
+		name     string
+		from, to time.Time
+	}{
+		{"equal", at, at},
+		// 10:07 and 10:12 both snap down to 10:00.
+		{"same bucket after snap", at, at.Add(5 * time.Minute)},
+		{"inverted", at.Add(time.Hour), at},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens, err := c.IOTokenBuckets(t.Context(), dur, tc.from, tc.to)
+			if tokens != nil || err != nil {
+				t.Errorf("IOTokenBuckets: got %#v, %v; want nil, nil", tokens, err)
+			}
+			cost, err := c.CostBuckets(t.Context(), dur, tc.from, tc.to)
+			if cost != nil || err != nil {
+				t.Errorf("CostBuckets: got %#v, %v; want nil, nil", cost, err)
+			}
+		})
+	}
+}
+
+// TestSubDayBuckets_RowOnAlignedFrom pins the inclusive lower bound
+// (ts >= from) of the sub-day query shared by IOTokenBuckets and
+// CostBuckets: a row stamped exactly on the aligned from boundary lands in
+// bucket 0 rather than being dropped.
+func TestSubDayBuckets_RowOnAlignedFrom(t *testing.T) {
+	c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tab, _ := pricing.Load()
+
+	from := time.Date(2026, 5, 9, 10, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 5, 9, 11, 0, 0, 0, time.UTC)
+	msgs := []parse.Message{
+		{
+			SessionID: "s1", ProjectSlug: "p", Model: "claude-sonnet-4-6",
+			Timestamp: from, InputTokens: 1000, OutputTokens: 500,
+		},
+	}
+	if err := c.InsertMessages(t.Context(), msgs, tab); err != nil {
+		t.Fatal(err)
+	}
+
+	tokens, err := c.IOTokenBuckets(t.Context(), 15*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 4 {
+		t.Fatalf("IOTokenBuckets: want 4 buckets, got %d: %+v", len(tokens), tokens)
+	}
+	for i, b := range tokens {
+		want := int64(0)
+		if i == 0 {
+			want = 1500
+		}
+		if b.Tokens != want {
+			t.Errorf("IOTokenBuckets bucket[%d].Tokens = %d, want %d", i, b.Tokens, want)
+		}
+	}
+
+	cost, err := c.CostBuckets(t.Context(), 15*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cost) != 4 {
+		t.Fatalf("CostBuckets: want 4 buckets, got %d: %+v", len(cost), cost)
+	}
+	for i, b := range cost {
+		if i == 0 {
+			if b.Cost <= 0 {
+				t.Errorf("CostBuckets bucket[0].Cost = %v, want > 0", b.Cost)
+			}
+			continue
+		}
+		if b.Cost != 0 {
+			t.Errorf("CostBuckets bucket[%d].Cost = %v, want 0", i, b.Cost)
+		}
+	}
+}
+
 func TestCostBuckets_PricingUnknownContributesZero(t *testing.T) {
 	// pricing_unknown=1 messages store cost_usd_estimate=0 at ingest, so
 	// SUM(cost_usd_estimate) returns 0 for buckets containing only unpriced
@@ -2047,6 +2144,18 @@ func TestCostBuckets_PricingUnknownContributesZero(t *testing.T) {
 	buckets, err := c.CostBuckets(t.Context(), 5*time.Minute, from, to)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(buckets) != 12 {
+		t.Fatalf("len(buckets) = %d, want 12 (11:00-12:00 at 5m)", len(buckets))
+	}
+	// The unpriced row must still land in the window, or Cost == 0 proves
+	// nothing: its 1500 io tokens sit in the 11:50 bucket.
+	tokens, err := c.IOTokenBuckets(t.Context(), 5*time.Minute, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 12 || tokens[10].Tokens != 1500 {
+		t.Fatalf("IOTokenBuckets: want 12 buckets with 1500 tokens in bucket[10] (11:50), got %#v", tokens)
 	}
 	for i, b := range buckets {
 		if b.Cost != 0 {
