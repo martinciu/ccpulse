@@ -22,8 +22,9 @@ const (
 	springGrowing               // Phase 2: bars grow from zero to target (Spring with Vi, ease-out)
 )
 
-// handleSpringTick dispatches one unit-toggle / intro animation tick to the
-// active phase, dropping stale or superseded-generation ticks (#218).
+// handleSpringTick dispatches one unit-toggle / intro, zoom or breakdown
+// animation tick to the active machine (the unit/intro ticks further to the
+// active phase), dropping stale or superseded-generation ticks (#218).
 func (m *Model) handleSpringTick(msg springTickMsg) tea.Cmd {
 	if !m.springActive || msg.gen != m.springGen {
 		// springActive=false → no animation in flight at all.
@@ -272,9 +273,10 @@ const (
 // springTickCmd schedules the next spring frame at springFPS cadence; the
 // tick carries gen so handleSpringTick drops it if a newer animation armed
 // in between. gen is a by-value parameter, so it is captured at schedule
-// time — call sites never hand-write the closure, which is the mistake class
-// behind the stacked-tick bug of #218 (a closure reading m.springGen at fire
-// time instead of at schedule time) (#424).
+// time — call sites never hand-write the closure. Schedule-time capture is
+// what keeps the #218 generation guard working: a tick whose gen were read
+// at fire time (or left out) would pass handleSpringTick's gen check and
+// re-open #218's stacked tick loops (#424).
 func springTickCmd(gen int) tea.Cmd {
 	return tea.Tick(time.Second/time.Duration(springFPS), func(time.Time) tea.Msg {
 		return springTickMsg{gen: gen}

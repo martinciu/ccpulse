@@ -57,8 +57,10 @@ type tickFadeMsg struct{}
 // tickFadeMsg ladder instead.
 type indexBannerClearMsg struct{}
 
-// springTickMsg drives the per-bar harmonica spring loop after a
-// 'u' unit-toggle. Scheduled by Update on the unit-key path and
+// springTickMsg drives the harmonica spring loop shared by every spring
+// animation: the 'u' unit toggle, the open intro and late-arrival quota
+// intro, the zoom morph and the projects-box breakdown slide. Scheduled
+// only through springTickCmd / springHoldCmd (springs.go) and
 // re-scheduled by the springTickMsg handler until all springs are
 // settled, after which idle TUI cost returns to zero (no further
 // Cmd is returned).
@@ -137,9 +139,10 @@ const (
 
 // springKind tags which animation is currently in flight so handleSpringTick
 // can dispatch the shared springTickMsg to the right machine. The unit toggle
-// (two-phase, per-bar) and the zoom squeeze (single-phase, single-scalar) are
-// mutually exclusive — refreshChart aborts any in-flight animation — so one
-// master springActive flag plus this tag is sufficient. See issue #373.
+// (two-phase, per-bar), the zoom squeeze (single-phase, single-scalar) and the
+// projects-box breakdown slide (single-phase, box height) are mutually
+// exclusive — refreshChart aborts any in-flight animation — so one master
+// springActive flag plus this tag is sufficient. See issue #373.
 type springKind int
 
 const (
@@ -297,14 +300,15 @@ type Model struct {
 	springTargetRatios []float64
 	springActive       bool
 	// springGen is bumped each time a new animation arms (beginUnitAnimation,
-	// beginIntroAnimation, QuotaMsg late-arrival arm). Every springTickMsg is
-	// scheduled through springTickCmd / springHoldCmd (springs.go), which
-	// capture the generation passed at schedule time, and the handler
-	// drops ticks whose gen doesn't match. This is what stops rapid 'u'
-	// presses from stacking the previous animation's still-pending tick on
-	// top of the new animation's tick and accelerating it (#218).
+	// beginIntroAnimation, QuotaMsg late-arrival arm, handleZoomKey,
+	// beginBreakdownAnimation). Every springTickMsg is scheduled through
+	// springTickCmd / springHoldCmd (springs.go), which capture the
+	// generation passed at schedule time, and the handler drops ticks whose
+	// gen doesn't match. This is what stops rapid 'u' presses from stacking
+	// the previous animation's still-pending tick on top of the new
+	// animation's tick and accelerating it (#218).
 	springGen int
-	// springKind tags the in-flight animation (none/unit/zoom) so
+	// springKind tags the in-flight animation (none/unit/zoom/breakdown) so
 	// handleSpringTick dispatches the shared springTickMsg correctly (#373).
 	springKind springKind
 	// Zoom-squeeze animation state (#373). Single critically-damped spring

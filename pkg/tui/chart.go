@@ -1224,9 +1224,9 @@ func chartLayout(chartH int) (barsH int, showXLabels bool) {
 // buildChart renders the viewport content from a parallel
 // (values, starts) pair at the given zoom: bars in the top chartH-1
 // rows (or all chartH if chartH < minChartHForXLabels, see chartLayout),
-// plus an X-axis tick label row at the bottom. Bars are scaled to peak so the tallest bar fills
-// the canvas; barchart.WithNoAxis() reclaims the row ntcharts
-// otherwise reserves for its (empty) internal axis.
+// plus an X-axis tick label row at the bottom. Bars are scaled to peak so
+// the tallest bar fills the canvas; barchart.WithNoAxis() reclaims the row
+// ntcharts otherwise reserves for its (empty) internal axis.
 //
 // values, starts, and the resulting bar count are 1:1 — values[i]
 // is plotted at column i, with starts[i] feeding the X-axis label.
@@ -1341,10 +1341,11 @@ func crossfade(r float64) (fadeOut, fadeIn float64) {
 	return fadeOut, fadeIn
 }
 
-// crossfadeLabelRow returns the x-axis label row for one frame of the line-mode
-// zoom squeeze, cross-fading the outgoing cadence out over r ∈ [0, 0.5) and the
-// incoming cadence in over r ∈ (0.5, 1]. Sequential phases — only one row is
-// ever non-hidden, so the two rows' differing columns never collide.
+// crossfadeLabelRow returns the x-axis label row for one frame of the zoom
+// animation (the line-mode squeeze and the bar-mode skyline morph),
+// cross-fading the outgoing cadence out over r ∈ [0, 0.5) and the incoming
+// cadence in over r ∈ (0.5, 1]. Sequential phases — only one row is ever
+// non-hidden, so the two rows' differing columns never collide.
 //
 // BOTH rows are FROZEN for the whole transition — the labels fade in place
 // rather than sliding with the bars (#382 follow-up: the earlier version placed
