@@ -107,11 +107,7 @@ func (m *Model) handleZoomKey() tea.Cmd {
 	// lerped skyline (mirrors the line oFrom/oTo live read).
 	var oldSky []float64
 	oPeak := m.peak
-	chartH := m.chartHeight()
-	barsH := chartH
-	if chartH >= 6 {
-		barsH = chartH - 1
-	}
+	barsH, _ := chartLayout(m.chartHeight())
 	if !isLine {
 		oldSky = m.captureOldSkyline(barsH)
 	}
@@ -229,15 +225,12 @@ func (m *Model) renderZoomBarFrame(r float64) {
 	// re-sync is skipped.
 	m.viewport.Height = chartH
 	vpW := m.viewport.Width
-	barsH := chartH
-	if chartH >= 6 {
-		barsH = chartH - 1
-	}
+	barsH, showXLabels := chartLayout(chartH)
 
 	cur := lerpSkyline(m.zoomSnap.oldSky, m.zoomSnap.newSky, r)
 	body := drawSkyline(cur, barsH, m.zoomSnap.unit)
 
-	if chartH >= 6 {
+	if showXLabels {
 		labelRow := crossfadeLabelRow(m.zoomSnap, zoom, vpW, m.zoomSpringR, m.dateOrder)
 		body = lipgloss.JoinVertical(lipgloss.Left, body, labelRow)
 	}

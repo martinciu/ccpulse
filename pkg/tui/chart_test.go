@@ -2220,3 +2220,54 @@ func TestCrossfadeLabelRow(t *testing.T) {
 		}
 	}
 }
+
+// TestChartLayout pins the x-label-row rule every chart path shares (#424):
+// below minChartHForXLabels the bars take every row and no x-label row is
+// drawn; from it up, the bottom row is the x-label row.
+func TestChartLayout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		chartH          int
+		wantBarsH       int
+		wantShowXLabels bool
+	}{
+		{"one row: bars only", 1, 1, false},
+		{"just below threshold: bars only", 5, 5, false},
+		{"at threshold: x-label row", 6, 5, true},
+		{"above threshold: x-label row", 7, 6, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			barsH, showXLabels := chartLayout(tt.chartH)
+			if barsH != tt.wantBarsH || showXLabels != tt.wantShowXLabels {
+				t.Errorf("chartLayout(%d) = (%d, %v), want (%d, %v)",
+					tt.chartH, barsH, showXLabels, tt.wantBarsH, tt.wantShowXLabels)
+			}
+		})
+	}
+}
+
+// TestOverlayYTicks_ChartHFloor characterizes overlayYTicks' own "draw ticks
+// at all" floor (#424): it stays chartH < 5, separate from chartLayout's
+// x-label threshold, so a 5-row chart (no x-label row) still gets ticks and
+// a 4-row chart gets none.
+func TestOverlayYTicks_ChartHFloor(t *testing.T) {
+	t.Parallel()
+	blankBody := func(rows int) string {
+		lines := make([]string, rows)
+		for i := range lines {
+			lines[i] = strings.Repeat(" ", 60)
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	if got := stripANSIForTest(overlayYTicks(blankBody(5), 5, 1.0)); !strings.Contains(got, "100%") {
+		t.Errorf("chartH=5: ticks not drawn, got %q (want a 100%% tick on a 5-row chart)", got)
+	}
+	body4 := blankBody(4)
+	if got := overlayYTicks(body4, 4, 1.0); got != body4 {
+		t.Errorf("chartH=4: body changed, got %q (want it unchanged below the < 5 floor)", got)
+	}
+}

@@ -637,7 +637,8 @@ func yLabelMidFloor(unit chartUnit) float64 {
 //
 //	inBarNumbers (wide zoom, 24h, #335): return body unchanged — overlayBarLabels
 //	  draws per-bucket numbers, so the max/mid axis labels are redundant chrome.
-//	peak <= 0 || chartH < 6 || body == "" || fade <= 0:
+//	peak <= 0 || no X-label row (chartLayout: chartH < minChartHForXLabels)
+//	  || body == "" || fade <= 0:
 //	  return body unchanged (top-of-function early return).
 //	niceCeilingFloat(peak) <= 0: defensive — return body unchanged.
 //	mid < yLabelMidFloor(unit): skip the mid splice (formatUnitValue
@@ -653,7 +654,8 @@ func overlayYLabel(body string, peak float64, unit chartUnit, chartH int, fade f
 	if inBarNumbers {
 		return body
 	}
-	if peak <= 0 || chartH < 6 || body == "" || fade <= 0 {
+	barsH, showXLabels := chartLayout(chartH)
+	if peak <= 0 || !showXLabels || body == "" || fade <= 0 {
 		return body
 	}
 	top := niceCeilingFloat(peak)
@@ -661,7 +663,6 @@ func overlayYLabel(body string, peak float64, unit chartUnit, chartH int, fade f
 		return body
 	}
 
-	barsH := chartH - 1
 	midRow := barsH / 2
 
 	lines := strings.Split(body, "\n")
@@ -1203,10 +1204,27 @@ func formatBarValue(v float64, unit chartUnit) string {
 	return compactSig3(n)
 }
 
+// minChartHForXLabels is the smallest chart height that reserves its
+// bottom row for the X-axis tick label row; shorter charts give every row
+// to the bars (#424).
+const minChartHForXLabels = 6
+
+// chartLayout splits a chart of chartH rows into the bar rows and the
+// optional X-axis label row: showXLabels is chartH >= minChartHForXLabels,
+// and barsH is chartH-1 when it is, else chartH. Every chart path (bar,
+// line, zoom-squeeze frames, y-label overlays) reads its layout from here
+// so the threshold lives in one place (#424).
+func chartLayout(chartH int) (barsH int, showXLabels bool) {
+	if chartH >= minChartHForXLabels {
+		return chartH - 1, true
+	}
+	return chartH, false
+}
+
 // buildChart renders the viewport content from a parallel
 // (values, starts) pair at the given zoom: bars in the top chartH-1
-// rows (or all chartH if chartH < 6), plus an X-axis tick label row
-// at the bottom. Bars are scaled to peak so the tallest bar fills
+// rows (or all chartH if chartH < minChartHForXLabels, see chartLayout),
+// plus an X-axis tick label row at the bottom. Bars are scaled to peak so the tallest bar fills
 // the canvas; barchart.WithNoAxis() reclaims the row ntcharts
 // otherwise reserves for its (empty) internal axis.
 //
@@ -1230,11 +1248,7 @@ func buildChart(values []float64, starts []time.Time, peak float64,
 		chartH = 1
 	}
 
-	barsH := chartH
-	showXLabels := chartH >= 6
-	if showXLabels {
-		barsH = chartH - 1
-	}
+	barsH, showXLabels := chartLayout(chartH)
 
 	// unit-keyed bar color — see colorChartTokens / colorChartCost in style.go.
 	// Bucket height is encoded by the bar's height; color encodes which axis
@@ -1400,11 +1414,7 @@ func buildLineChart(pts5h, pts7d []cache.UtilizationPoint,
 		chartH = 1
 	}
 
-	barsH := chartH
-	showXLabels := chartH >= 6
-	if showXLabels {
-		barsH = chartH - 1
-	}
+	barsH, showXLabels := chartLayout(chartH)
 
 	tslc := timeserieslinechart.New(chartW, barsH,
 		timeserieslinechart.WithYRange(0, 1.0),
@@ -1545,10 +1555,7 @@ func overlayYTicks(body string, chartH int, fade float64) string {
 	if chartH < 5 || body == "" || fade <= 0 {
 		return body
 	}
-	barsH := chartH
-	if chartH >= 6 {
-		barsH = chartH - 1
-	}
+	barsH, _ := chartLayout(chartH)
 
 	lines := strings.Split(body, "\n")
 	style := labelFadeStyle(fade)
