@@ -59,7 +59,7 @@ type indexBannerClearMsg struct{}
 
 // springTickMsg drives the harmonica spring loop shared by every spring
 // animation: the 'u' unit toggle, the open intro and late-arrival quota
-// intro, the zoom morph and the projects-box breakdown slide. Scheduled
+// intro, the zoom morph and the projects/models breakdown-box slide. Scheduled
 // only through springTickCmd / springHoldCmd (springs.go) and
 // re-scheduled by the springTickMsg handler until all springs are
 // settled, after which idle TUI cost returns to zero (no further
@@ -140,7 +140,7 @@ const (
 // springKind tags which animation is currently in flight so handleSpringTick
 // can dispatch the shared springTickMsg to the right machine. The unit toggle
 // (two-phase, per-bar), the zoom squeeze (single-phase, single-scalar) and the
-// projects-box breakdown slide (single-phase, box height) are mutually
+// projects/models breakdown-box slide (single-phase, box height) are mutually
 // exclusive — refreshChart aborts any in-flight animation — so one master
 // springActive flag plus this tag is sufficient. See issue #373.
 type springKind int
@@ -318,10 +318,11 @@ type Model struct {
 	zoomSpringR   float64
 	zoomSpringVel float64
 	zoomSnap      zoomAnimSnapshot
-	// Projects-box slide (#416): single-phase spring on the box's OUTER
-	// height. breakdownAnimH is the animated height the breakdownHeight()
-	// lever returns mid-slide; breakdownSlideFrom/To are the endpoints of
-	// the in-flight slide (re-arm starts From at the current height).
+	// Breakdown-box slide, projects or models (#416): single-phase spring
+	// on the box's OUTER height. breakdownAnimH is the animated height the
+	// breakdownHeight() lever returns mid-slide; breakdownSlideFrom/To are
+	// the endpoints of the in-flight slide (re-arm starts From at the
+	// current height).
 	// Frames render through the STEADY pipelines (renderBreakdownFrame), so
 	// no snapshot state exists — endpoint frames equal the steady views by
 	// construction. Mutually exclusive with the unit/zoom springs via the
