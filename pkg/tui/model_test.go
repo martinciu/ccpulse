@@ -1261,7 +1261,8 @@ func TestViewRendersFadeIndicator(t *testing.T) {
 
 // TestNewModel_DefaultsToCost guards the issue #209 contract: a freshly
 // constructed Model must start in cost-mode (m.unitIdx == chartUnitCost)
-// before any user input. Resets-on-launch wording lives in model.go:115.
+// before any user input. The launch-default wording lives on Deps.UIState
+// in model.go.
 func TestNewModel_DefaultsToCost(t *testing.T) {
 	m := New(Deps{})
 	if got, want := m.unitIdx, int(chartUnitCost); got != want {
@@ -4196,7 +4197,7 @@ func TestIntro_SurvivesInitialRefreshMsgRace(t *testing.T) {
 	// Real-world startup race: WindowSizeMsg arms the intro, then the
 	// initial RefreshMsg from runTUI (cmd/ccpulse/tui.go) fires
 	// before the first spring tick. refreshChart()'s spring-abort
-	// logic (model.go:1079) would kill the intro if not guarded.
+	// logic (series.go) would kill the intro if not guarded.
 	//
 	// Visual probe: the chart body must still contain no bar block
 	// characters after the RefreshMsg — i.e. the viewport is still
@@ -6352,7 +6353,7 @@ func TestHandleQuotaMsg_ScopedRowGrowth_ResyncsViewportHeight(t *testing.T) {
 }
 
 // TestHandleWindowSize_RebuildsScopedBars guards the resize call site
-// (handleWindowSize, model.go:478): tests elsewhere call rebuildScopedBars
+// (handleWindowSize, model.go): tests elsewhere call rebuildScopedBars
 // directly via newScopedTestModel, so a regression that dropped the call
 // from handleWindowSize itself would be invisible to the suite. This test
 // drives a real tea.WindowSizeMsg through Update — the production path —

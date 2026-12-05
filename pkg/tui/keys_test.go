@@ -62,7 +62,7 @@ func TestKeyMap_ModelsBinding(t *testing.T) {
 // TestModelsKey_RoutesThroughUpdate drives the 'm' rune through the full
 // m.Update dispatch (handleKey), not m.handleBreakdownKey(breakdownModels)
 // directly — every swap test in breakdownspring_test.go calls the latter,
-// so a swapped binding at the handleKey switch (model.go:729, the `case
+// so a swapped binding at the handleKey switch (model.go, the `case
 // key.Matches(msg, m.keys.Models):` arm) would leave the whole pkg/tui suite
 // green. Mirrors the 'p' pattern already driven through Update at
 // breakdownspring_test.go (e.g. TestProjectsKey_ShowFromIdle_ArmsAndQueriesOnce).

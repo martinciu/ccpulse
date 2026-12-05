@@ -170,7 +170,7 @@ ORDER BY bucket_epoch ASC
 // raw argument in time.Local: the day containing `to` is excluded.
 //
 // The local_day(ts) call uses the Go-registered scalar function (see init()
-// above) so day grouping honours time.Local on every platform. Iteration
+// in cache.go) so day grouping honours time.Local on every platform. Iteration
 // steps civil dates held as UTC-dated values, which have no DST, so each
 // calendar day yields exactly one slot (23h spring-forward and 25h fall-back
 // days included). Each slot's key comes from its civil date, and its
