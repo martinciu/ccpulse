@@ -2018,6 +2018,42 @@ func TestCostBuckets_AllEmpty(t *testing.T) {
 	}
 }
 
+// TestSubDayBuckets_EmptyOrInvertedRange pins the sub-day early return: when
+// [from, to) is empty or inverted after BucketAlign snaps both bounds, both
+// public sub-day methods return nil, nil rather than a zero-length slice or
+// an error.
+func TestSubDayBuckets_EmptyOrInvertedRange(t *testing.T) {
+	c, err := Open(t.Context(), filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	dur := 15 * time.Minute
+	at := time.Date(2026, 5, 9, 10, 7, 0, 0, time.UTC)
+	cases := []struct {
+		name     string
+		from, to time.Time
+	}{
+		{"equal", at, at},
+		// 10:07 and 10:12 both snap down to 10:00.
+		{"same bucket after snap", at, at.Add(5 * time.Minute)},
+		{"inverted", at.Add(time.Hour), at},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens, err := c.IOTokenBuckets(t.Context(), dur, tc.from, tc.to)
+			if tokens != nil || err != nil {
+				t.Errorf("IOTokenBuckets(%s): got %v, %v; want nil, nil", tc.name, tokens, err)
+			}
+			cost, err := c.CostBuckets(t.Context(), dur, tc.from, tc.to)
+			if cost != nil || err != nil {
+				t.Errorf("CostBuckets(%s): got %v, %v; want nil, nil", tc.name, cost, err)
+			}
+		})
+	}
+}
+
 func TestCostBuckets_PricingUnknownContributesZero(t *testing.T) {
 	// pricing_unknown=1 messages store cost_usd_estimate=0 at ingest, so
 	// SUM(cost_usd_estimate) returns 0 for buckets containing only unpriced
