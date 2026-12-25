@@ -147,11 +147,28 @@ jobs:
             b. Check for an already-open drift issue:
                  gh issue list --label pricing-drift --state open
                - If one is already open, add the new findings as a comment via
-                 `gh issue comment <number>` — do NOT open another.
-               - Otherwise open a new issue via `gh issue create --label pricing-drift`.
-            c. Title: pricing: drift detected vs anthropic docs (<YYYY-MM-DD>)
+                 `gh issue comment <number>` — do NOT open another. If any new
+                 finding needs a decision (step 5c), start the comment with
+                 "Needs a decision first:" and say what has to be decided.
+               - Otherwise open a new issue with all its labels set at creation:
+                 gh issue create --label pricing-drift --label "size: s" \
+                   --label "importance: medium" --label <category>
+            c. <category> is exactly one of these two labels:
+               - `quick-fix` — ONLY when every finding is a changed rate or a
+                 new model whose prices fit the snapshot fields from step 1
+                 as they are (the five rates, plus `long_context` when the page
+                 lists two prompt-length rows).
+               - `enhancement` — anything else: a price that depends on
+                 something the snapshot has no field for (a third prompt-length
+                 tier, a region, a time of day), a changed rate for a model that
+                 a future-dated snapshot also prices, a rate you could not read
+                 with certainty, or any other choice a person has to make. Say
+                 in the body what has to be decided.
+               When in doubt, use `enhancement`: a `quick-fix` issue may be
+               implemented and merged without anyone reading it first.
+            d. Title: pricing: drift detected vs anthropic docs (<YYYY-MM-DD>)
                using today's UTC date.
-            d. Body:
+            e. Body:
                - A bulleted list of every model with a changed rate, showing
                  local vs page value for each affected field.
                - Any prompt-length tier mismatch (step 3), naming the model.
@@ -182,7 +199,7 @@ jobs:
             ## 6. Page layout changed
 
             If the page layout has changed enough that you cannot reliably parse
-            the model table, do the same dedupe (steps 5a–5b, same
-            `pricing-drift` label) but title the issue:
+            the model table, do the same dedupe (steps 5a–5b, same labels, but
+            with `bug` as the category, never `quick-fix`) and title the issue:
                  pricing: docs page layout changed, scraper needs review
             and describe what you saw. Then stop.
