@@ -525,6 +525,8 @@ func TestHistory_TableAt(t *testing.T) {
 		{"haiku 5.5 + sonnet 5.5 cache-read snapshot -> 2026-10-08", mustTime("2026-10-08T00:00:00Z"), "2026-10-08"},
 		{"last second before 2026-11-09 -> 2026-10-08", mustTime("2026-11-08T23:59:59Z"), "2026-10-08"},
 		{"fable 5.2 snapshot -> 2026-11-09", mustTime("2026-11-09T00:00:00Z"), "2026-11-09"},
+		{"last second before 2026-12-21 -> 2026-11-09", mustTime("2026-12-20T23:59:59Z"), "2026-11-09"},
+		{"opus 5.6 + sonnet 5.6 snapshot -> 2026-12-21", mustTime("2026-12-21T00:00:00Z"), "2026-12-21"},
 		{"after latest -> latest", mustTime("2099-01-01T00:00:00Z"), latest},
 	}
 	for _, c := range cases {
@@ -1440,6 +1442,113 @@ func TestFable52Resolution(t *testing.T) {
 		{"fable 5.2 cache read", time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC), "claude-fable-5-2", 0, Mtok, "2026-11-09", 0.20},
 		{"mythos 5.2 cache read", time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC), "claude-mythos-5-2", 0, Mtok, "2026-11-09", 0.20},
 		{"fable 5.1 keeps its own rate", time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC), "claude-fable-5-1", Mtok, 0, "2026-11-09", 10.00},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := parse.Message{
+				Timestamp:       tc.ts,
+				Model:           tc.model,
+				InputTokens:     tc.input,
+				CacheReadTokens: tc.cacheRead,
+			}
+			cost, version, unknown := h.CostFor(m)
+			if unknown {
+				t.Fatal("unknown = true, want false")
+			}
+			if version != tc.wantVersion {
+				t.Errorf("version = %q, want %q", version, tc.wantVersion)
+			}
+			if cost != tc.wantCost {
+				t.Errorf("cost = %v, want %v", cost, tc.wantCost)
+			}
+		})
+	}
+}
+
+// TestClaude56Snapshots pins the Claude Opus 5.6 and Claude Sonnet 5.6 rates
+// introduced by the 2026-12-21 snapshot (issue #605). Cache reads are 0.05x
+// base input for both, per the pricing page's footnote, not the standard 0.1x.
+// There is no "5.5 keeps its own rate" guard: the 5.6 rates equal the 5.5 rates
+// on this table, so it could not fail. The neighbour checks use Opus 5 and
+// Sonnet 5 instead, which keep 0.1x cache reads.
+func TestClaude56Snapshots(t *testing.T) {
+	h, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	tab := h.TableAt(mustParseDate(t, "2026-12-21"))
+	if tab.Version != "2026-12-21" {
+		t.Fatalf("TableAt(2026-12-21).Version = %q, want 2026-12-21", tab.Version)
+	}
+	want := map[string]ModelRate{
+		"claude-opus-5-6": {
+			InputPerMtok:        4.00,
+			OutputPerMtok:       20.00,
+			CacheReadPerMtok:    0.20,
+			CacheWrite5mPerMtok: 5.00,
+			CacheWrite1hPerMtok: 8.00,
+		},
+		"claude-sonnet-5-6": {
+			InputPerMtok:        2.00,
+			OutputPerMtok:       10.00,
+			CacheReadPerMtok:    0.10,
+			CacheWrite5mPerMtok: 2.50,
+			CacheWrite1hPerMtok: 4.00,
+		},
+	}
+	for model, rate := range want {
+		got, ok := tab.Models[model]
+		if !ok {
+			t.Errorf("Models[%q] missing from 2026-12-21", model)
+			continue
+		}
+		if got != rate {
+			t.Errorf("Models[%q] = %+v, want %+v", model, got, rate)
+		}
+	}
+	prevCacheRead := map[string]float64{
+		"claude-opus-5":   0.50,
+		"claude-sonnet-5": 0.20,
+	}
+	for model, rate := range prevCacheRead {
+		got, ok := tab.Models[model]
+		if !ok {
+			t.Errorf("Models[%q] missing from 2026-12-21 (carry-forward broken)", model)
+			continue
+		}
+		if got.CacheReadPerMtok != rate {
+			t.Errorf("Models[%q].CacheReadPerMtok = %v, want %v (must stay at 0.1x input)", model, got.CacheReadPerMtok, rate)
+		}
+	}
+}
+
+// TestClaude56Resolution pins the pricing_version stamped and the resolved cost
+// for Claude Opus 5.6 and Claude Sonnet 5.6 around the 2026-12-21 snapshot. The
+// first two rows are the rescue path for turns dated before the snapshot
+// (fall-forward, issue #368 semantics): without it they stay at $0 and
+// pricing_unknown (issue #605).
+func TestClaude56Resolution(t *testing.T) {
+	h, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	const Mtok = 1_000_000
+	cases := []struct {
+		name        string
+		ts          time.Time
+		model       string
+		input       int64
+		cacheRead   int64
+		wantVersion string
+		wantCost    float64
+	}{
+		{"opus 5.6 fall-forward before snapshot", time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), "claude-opus-5-6", Mtok, 0, "2026-12-21", 4.00},
+		{"sonnet 5.6 fall-forward before snapshot", time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), "claude-sonnet-5-6", Mtok, 0, "2026-12-21", 2.00},
+		{"opus 5.6 on snapshot date", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), "claude-opus-5-6", Mtok, 0, "2026-12-21", 4.00},
+		{"sonnet 5.6 on snapshot date", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), "claude-sonnet-5-6", Mtok, 0, "2026-12-21", 2.00},
+		{"opus 5.6 after snapshot", time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC), "claude-opus-5-6", Mtok, 0, "2026-12-21", 4.00},
+		{"opus 5.6 cache read at 0.05x", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), "claude-opus-5-6", 0, Mtok, "2026-12-21", 0.20},
+		{"sonnet 5.6 cache read at 0.05x", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), "claude-sonnet-5-6", 0, Mtok, "2026-12-21", 0.10},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
