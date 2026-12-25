@@ -3,6 +3,66 @@
 All notable changes to ccpulse are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.16.0] — 2026-12-25
+
+### Added
+- `ccpulse status --stdin` reads the JSON that Claude Code pipes to every
+  statusline command and stores its 5h and 7d quota numbers. Anthropic's
+  usage API can answer 429 for hours, which left the quota bars hours old;
+  the statusline numbers are fresh and cost no request. `status`, the Stop
+  hook and the TUI then show the newest 5h/7d reading from either source,
+  also when the API call fails or there is no OAuth credential. It is
+  opt-in: add `--stdin` to the `ccpulse status` call in your statusline.
+  The README's "Fresh quota from the statusline" section has recipes for
+  ccstatusline and a plain script (#568, #585)
+- `status --json`: `quota_source` can now be `"statusline"`, and the new
+  `api_updated_at` field says when the API-only numbers (the Fable row,
+  extra usage) were fetched. It is omitted when there is no API data
+  (#568, #585)
+- The TUI adds a dim age such as `· 3h old` to the Fable row once the API
+  data behind it is over an hour old, and `doctor` reports when the last
+  statusline reading arrived (#568, #585)
+- Pricing snapshot `2026-12-21` with Claude Opus 5.6 at $4 / $20 / $0.20 /
+  $5 / $8 and Claude Sonnet 5.6 at $2 / $10 / $0.10 / $2.50 / $4 per MTok.
+  Cache reads are 0.05× base input on both. Their turns previously priced
+  at $0 and were flagged `pricing_unknown`; the new snapshot changes the
+  recost fingerprint, so cached rows are repriced once on the next launch
+  with no manual step (#605, #610)
+
+### Changed
+- While statusline data is fresh (newest reading under 10 minutes old),
+  ccpulse asks the usage API at most every 30 minutes instead of every 3.
+  Without `--stdin` in your statusline nothing changes (#568, #585)
+
+### Fixed
+- In time zones where daylight saving starts at midnight (e.g. Santiago,
+  Havana, Cairo), the 24h chart no longer shows the day before the change
+  twice or starts the days after it at the wrong hour (#547, #592)
+
+### Internal
+- Go toolchain 1.26.10 → 1.26.12, clearing GO-2026-6859, GO-2026-7049,
+  GO-2026-7051 and GO-2026-7052 (all `net/http`), which had turned
+  vulncheck red. Release binaries are built with 1.26.12 from this version
+  on (#583, #584, #606, #608)
+- `chart.go`, `cache.go` and `main.go` are split by responsibility, and the
+  duplicated sub-day bucket queries, spring ticks, chart layout and
+  crossfade code each moved into one shared helper. No behaviour change
+  (#422, #424, #428, #597, #600, #601)
+- Debug log: the `cache.IOTokenBuckets` and `cache.CostBuckets` records are
+  now one `cache.subDayBuckets` record with a `unit` attribute (#597). The
+  usage API's 429 warning carries `retry_after_s` (#585)
+- Breakdown cells format their fixed-width slots with `fmt` instead of
+  lipgloss: about a third less time and allocations per cell, with
+  byte-identical output (#478, #594)
+- The nightly label-triage workflow is gone; pricing-drift issues get their
+  labels when they are opened (#607, #609)
+- Bump `modernc.org/sqlite` 1.61.1 → 1.64.0 and `charmbracelet/x/ansi`
+  0.11.9 → 0.12.1 (#589, #591, #604), `bubbletea` 1.3.10 → 1.3.11,
+  `bubbles` 1.0.0 → 1.0.1, `lipgloss` 1.1.0 → 1.1.1 and
+  `charmbracelet/log` 1.0.0 → 1.0.1 (#604), `actions/setup-go` 7.0.0 →
+  7.1.0 (#588), and `anthropics/claude-code-action` 1.0.259 → 1.0.293
+  (#578, #588, #590, #602)
+
 ## [0.15.0] — 2026-11-10
 
 ### Added
