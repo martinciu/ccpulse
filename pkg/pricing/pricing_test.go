@@ -1469,8 +1469,9 @@ func TestFable52Resolution(t *testing.T) {
 // introduced by the 2026-12-21 snapshot (issue #605). Cache reads are 0.05x
 // base input for both, per the pricing page's footnote, not the standard 0.1x.
 // There is no "5.5 keeps its own rate" guard: the 5.6 rates equal the 5.5 rates
-// on this table, so it could not fail. The neighbour checks use Opus 5 and
-// Sonnet 5 instead, which keep 0.1x cache reads.
+// on this table, so it could not catch a 5.6 value leaking into a 5.5 block.
+// The neighbour checks use Opus 5 and Sonnet 5 instead, which keep 0.1x cache
+// reads.
 func TestClaude56Snapshots(t *testing.T) {
 	h, err := Load()
 	if err != nil {
